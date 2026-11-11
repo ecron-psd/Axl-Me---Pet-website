@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Character Test</title>
+    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
+    <script type="importmap">
+        { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+    </script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased overflow-hidden">
+
+    <main class="min-h-screen flex flex-col items-center justify-center gap-6 p-4">
+        <div id="stage"
+             class="w-full max-w-[560px] aspect-square rounded-full bg-[radial-gradient(circle,rgba(169,156,240,0.18),transparent_65%)]">
+        </div>
+        <p class="text-sm text-slate-400">Muovi il mouse: il personaggio ti segue con lo sguardo.</p>
+    </main>
+
+    <script type="module">
+        import * as THREE from "three";
+
+        /* ============================================================
+           SCENA
+           ============================================================ */
+        const stage = document.getElementById("stage");
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        stage.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+        camera.position.set(0, 0, 8);
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2550, 1.3));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+        keyLight.position.set(3, 4, 5);
+        scene.add(keyLight);
+
+        /* ============================================================
+           PERSONAGGIO (segnaposto)
+           Per passare a un modello 3D più complesso basta sostituire
+           questa funzione: l'animazione usa solo root, head, body,
+           eyes[] e brows[].
+           ============================================================ */
+        const COLORS = {
+            skin: 0xa99cf0,
+            skinDark: 0x7f70d6,
+            belly: 0xf3eefe,
+            eyeWhite: 0xffffff,
+            pupil: 0x1b1530,
+            brow: 0x2b2350,
+            mouth: 0x2b2350,
+            cheek: 0xff8fa3,
+        };
+
+        const toon = (color) => new THREE.MeshToonMaterial({ color });
+        const sphere = (r, color, w = 32, h = 24) =>
+            new THREE.Mesh(new THREE.SphereGeometry(r, w, h), toon(color));
+
+        function createCharacter() {
+            const root = new THREE.Group();
+
+            // ---------- Corpo ----------
+            const body = new THREE.Group();
+            body.position.y = -1.25;
+            root.add(body);
+
+            const torso = sphere(0.85, COLORS.skin, 48, 32);
+            torso.scale.set(1, 0.9, 0.9);
+            body.add(torso);
+
+            const belly = sphere(0.6, COLORS.belly, 40, 24);
+            belly.scale.set(1, 1, 0.45);
+            belly.position.set(0, -0.05, 0.55);
+            body.add(belly);
+
+            for (const s of [-1, 1]) {
+                const arm = sphere(0.22, COLORS.skin);
+                arm.scale.set(0.8, 1.3, 0.8);
+                arm.position.set(s * 0.82, -0.05, 0.15);
+                arm.rotation.z = s * 0.5;
+                body.add(arm);
+
+                const foot = sphere(0.28, COLORS.skinDark);
+                foot.scale.set(1, 0.55, 1.3);
+                foot.position.set(s * 0.4, -0.72, 0.2);
+                body.add(foot);
+            }
+
+            // ---------- Testa ----------
+            const head = new THREE.Group();
+            head.position.y = 0.35;
+            head.rotation.order = "YXZ";
+            root.add(head);
+
+            head.add(sphere(1, COLORS.skin, 64, 48));
+
+            // Orecchie a punta arrotondata
+            for (const s of [-1, 1]) {
+                const ear = sphere(0.28, COLORS.skinDark);
+                ear.scale.set(0.7, 1.25, 0.7);
+                ear.position.set(s * 0.6, 0.82, -0.05);
+                ear.rotation.z = -s * 0.45;
+                head.add(ear);
+            }
+
+            const eyes = [];
+            const brows = [];
+            const FORWARD = new THREE.Vector3(0, 0, 1);
+
+            for (const s of [-1, 1]) {
+                // Occhio sporgente: affonda solo in parte nella testa
+                const dir = new THREE.Vector3(s * 0.36, 0.14, 0.92).normalize();
+                const socket = new THREE.Group();          // usato per il battito di ciglia
+                socket.position.copy(dir).multiplyScalar(0.86);
+                head.add(socket);
+
+                const eye = new THREE.Group();             // ruota verso il cursore
+                socket.add(eye);
+                eye.add(sphere(0.3, COLORS.eyeWhite));
+
+                const pupil = sphere(0.15, COLORS.pupil);
+                pupil.scale.z = 0.6;
+                pupil.position.z = 0.22;
+                eye.add(pupil);
+
+                const glint = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.045, 16, 12),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff })
+                );
+                glint.position.set(0.05, 0.06, 0.3);
+                eye.add(glint);
+
+                eyes.push({ socket, eye });
+
+                // Sopracciglio staccato dalla testa ("fluttuante")
+                const browGroup = new THREE.Group();
+                browGroup.position.set(s * 0.34, 0.64, 0.93);
+                head.add(browGroup);
+
+                const brow = new THREE.Mesh(
+                    new THREE.CapsuleGeometry(0.045, 0.2, 4, 12),
+                    toon(COLORS.brow)
+                );
+                brow.rotation.z = Math.PI / 2;
+                browGroup.add(brow);
+
+                brows.push({ group: browGroup, side: s, base: browGroup.position.clone() });
+
+                // Guance
+                const cheekDir = new THREE.Vector3(s * 0.62, -0.14, 0.77).normalize();
+                const cheek = sphere(0.14, COLORS.cheek);
+                cheek.scale.set(1, 0.7, 0.25);
+                cheek.position.copy(cheekDir).multiplyScalar(0.985);
+                cheek.quaternion.setFromUnitVectors(FORWARD, cheekDir);
+                head.add(cheek);
+            }
+
+            // Bocca: arco di toro con un accenno di sorriso
+            const arc = Math.PI * 0.62;
+            const mouth = new THREE.Mesh(
+                new THREE.TorusGeometry(0.17, 0.032, 12, 40, arc),
+                toon(COLORS.mouth)
+            );
+            mouth.rotation.set(0.33, 0, Math.PI + (Math.PI - arc) / 2);
+            mouth.position.set(0, -0.2, 0.975);
+            head.add(mouth);
+
+            return { root, head, body, eyes, brows };
+        }
+
+        const character = createCharacter();
+        character.root.position.y = 0.45;
+        scene.add(character.root);
+
+        /* ============================================================
+           INPUT: posizione del cursore rispetto al canvas
+           ============================================================ */
+        const pointer = new THREE.Vector2(0, 0);
+        const prevPointer = new THREE.Vector2(0, 0);
+        const pointerVel = new THREE.Vector2(0, 0);
+
+        window.addEventListener("pointermove", (e) => {
+            const r = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+            pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+        });
+
+        // Se il cursore esce dalla finestra, torna a guardare avanti
+        document.addEventListener("pointerout", (e) => {
+            if (!e.relatedTarget) pointer.set(0, 0);
+        });
+
+        // Il punto guardato sta su un piano davanti al personaggio (z = 2.5)
+        const raycaster = new THREE.Raycaster();
+        const lookPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.5);
+        const target = new THREE.Vector3();
+        const headWorld = new THREE.Vector3();
+
+        /* ============================================================
+           ANIMAZIONE
+           ============================================================ */
+        // Smorzamento indipendente dal frame rate
+        const damp = (current, goal, speed, dt) =>
+            current + (goal - current) * (1 - Math.exp(-speed * dt));
+        const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+        const qFrom = new THREE.Quaternion();
+        const qTo = new THREE.Quaternion();
+
+        let roll = 0;
+        let nextBlink = 2;
+        let blinkStart = -1;
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.elapsedTime;
+            const { root, head, body, eyes, brows } = character;
+
+            // Velocità del cursore (per inclinazioni e sopracciglia)
+            const instVel = pointer.clone().sub(prevPointer).divideScalar(dt || 1 / 60);
+            pointerVel.x = damp(pointerVel.x, instVel.x, 8, dt);
+            pointerVel.y = damp(pointerVel.y, instVel.y, 8, dt);
+            prevPointer.copy(pointer);
+            const speed = pointerVel.length();
+
+            // Punto 3D sotto il cursore
+            raycaster.setFromCamera(pointer, camera);
+            raycaster.ray.intersectPlane(lookPlane, target);
+            target.x = clamp(target.x, -4, 4);
+            target.y = clamp(target.y, -4, 4);
+
+            // Respiro / galleggiamento
+            root.position.y = 0.45 + Math.sin(t * 1.6) * 0.04;
+            body.scale.y = 1 + Math.sin(t * 1.6) * 0.015;
+
+            // ---------- Testa: lenta, ruota su tutti e tre gli assi ----------
+            head.getWorldPosition(headWorld);
+            const dz = target.z - headWorld.z;
+            const yaw = clamp(Math.atan2(target.x - headWorld.x, dz) * 0.75, -0.8, 0.8);
+            const pitch = clamp(-Math.atan2(target.y - headWorld.y, dz) * 0.6, -0.5, 0.5);
+            roll = damp(roll, clamp(-yaw * 0.3 - pointerVel.x * 0.04, -0.35, 0.35), 4, dt);
+
+            head.rotation.y = damp(head.rotation.y, yaw, 5, dt);
+            head.rotation.x = damp(head.rotation.x, pitch, 5, dt);
+            head.rotation.z = roll;
+
+            // ---------- Corpo: segue con più ritardo e meno ampiezza ----------
+            body.rotation.y = damp(body.rotation.y, yaw * 0.4, 2.5, dt);
+            body.rotation.x = damp(body.rotation.x, pitch * 0.15, 2.5, dt);
+            body.rotation.z = damp(body.rotation.z, clamp(-pointerVel.x * 0.03, -0.15, 0.15), 3, dt);
+
+            // ---------- Occhi: quasi istantanei (tracking) ----------
+            const eyeK = 1 - Math.exp(-35 * dt);
+            for (const { eye } of eyes) {
+                qFrom.copy(eye.quaternion);
+                eye.lookAt(target);
+                qTo.copy(eye.quaternion);
+                eye.quaternion.copy(qFrom).slerp(qTo, eyeK);
+            }
+
+            // Battito di ciglia ogni 2-5 secondi
+            if (t > nextBlink && blinkStart < 0) blinkStart = t;
+            let lid = 1;
+            if (blinkStart >= 0) {
+                const p = (t - blinkStart) / 0.16;
+                lid = p < 1 ? Math.max(0.08, Math.abs(1 - 2 * p)) : 1;
+                if (p >= 1) {
+                    blinkStart = -1;
+                    nextBlink = t + 2 + Math.random() * 3;
+                }
+            }
+            for (const { socket } of eyes) socket.scale.y = lid;
+
+            // ---------- Sopracciglia: fluttuano e si alzano coi movimenti rapidi ----------
+            const surprise = clamp(speed * 0.02, 0, 0.12);
+            for (const b of brows) {
+                const float = Math.sin(t * 2.2 + b.side) * 0.025;
+                b.group.position.y = damp(b.group.position.y, b.base.y + float + surprise - pitch * 0.08, 10, dt);
+                b.group.rotation.z = damp(
+                    b.group.rotation.z,
+                    -b.side * 0.12 + Math.sin(t * 1.7 + b.side * 2) * 0.05 + b.side * surprise * 1.5,
+                    8, dt
+                );
+            }
+
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        /* ============================================================
+           RESIZE
+           ============================================================ */
+        new ResizeObserver(() => {
+            const { clientWidth: w, clientHeight: h } = stage;
+            renderer.setSize(w, h);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+        }).observe(stage);
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
