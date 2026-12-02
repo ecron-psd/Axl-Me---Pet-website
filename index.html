@@ -5,12 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Simulazioni 3D in tempo reale, direttamente nel browser.">
     <title>Site 1 - Web Design II</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap">
+    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
     <link rel="stylesheet" href="style.css">
-    <script src="style.js" defer></script>
 </head>
-<body>
+<body class="min-h-screen overflow-hidden font-sans leading-normal text-[#d9cfc4] antialiased">
 
-    <h1>sito prova 1</h1>
+    <!-- Finestra a sesto acuto con rosone, sullo sfondo -->
+    <svg class="pointer-events-none fixed left-1/2 top-1/2 h-[min(92vh,900px)] -translate-x-1/2 -translate-y-1/2 fill-none stroke-[rgba(140,12,24,0.55)] stroke-2 drop-shadow-[0_0_12px_rgba(140,12,24,0.6)]" viewBox="0 0 400 640" aria-hidden="true">
+        <path d="M20 640 V300 Q20 90 200 10 Q380 90 380 300 V640" />
+        <path d="M60 640 V310 Q60 130 200 60 Q340 130 340 310 V640" />
+        <circle cx="200" cy="230" r="78" />
+        <circle cx="200" cy="230" r="26" />
+        <g transform="translate(200 230)">
+            <path d="M0 -78 V-26 M0 26 V78 M-78 0 H-26 M26 0 H78 M-55 -55 L-18 -18 M18 18 L55 55 M55 -55 L18 -18 M-18 18 L-55 55" />
+        </g>
+        <path d="M200 308 V640 M130 400 Q130 340 200 318 Q270 340 270 400 V640 M130 400 V640" />
+    </svg>
 
+    <!-- Testo sullo sfondo, dietro al personaggio -->
+    <h1 class="pointer-events-none fixed inset-x-0 bottom-[6vh] text-center font-[UnifrakturMaguntia,serif] text-[clamp(1.4rem,2.4vw,2rem)] font-normal leading-none tracking-[0.04em] text-[rgba(217,207,196,0.75)] drop-shadow-[0_0_18px_rgba(140,12,24,0.9)]">sito prova 1</h1>
+
+    <!-- Personaggio 3D a tutto schermo -->
+    <div id="stage" class="fixed inset-0" aria-hidden="true"></div>
+
+    <script type="module" src="dragon.js"></script>
 </body>
 </html>

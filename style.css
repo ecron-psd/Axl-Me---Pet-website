@@ -1,28 +1,10 @@
-:root {
-    --bg: #07090f;
-    --text: #e8ecf4;
-    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-
-*,
-*::before,
-*::after {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
-
 body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font);
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
+    background:
+        radial-gradient(ellipse at 50% 45%, rgba(140, 12, 24, 0.32), transparent 50%),
+        radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(0, 0, 0, 0.85) 100%),
+        #050307;
 }
 
-h1 {
-    font-size: clamp(2.75rem, 7vw, 5.5rem);
-    line-height: 1;
-    letter-spacing: -0.03em;
-    font-weight: 800;
+#stage canvas {
+    display: block;
 }
