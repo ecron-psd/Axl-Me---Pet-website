@@ -4,16 +4,17 @@
 
 export const AXOLOTL = {
     // Quante unità della stanza vale 1 unità del personaggio (1 unità della stanza = 25 cm).
-    scale: 2.1,
-    head: { size: [1.0, 0.68, 0.74], center: [0, 1.26, 0], exponent: 2.4 },
-    body: { yMin: 0.2, yMax: 1.0, shoulderW: 0.42, bellyW: 0.58, bellyY: 0.46, depth: 0.5 },
-    eye: { radius: 0.095, position: [0.3, 1.3, 0.28] },
+    scale: 1.8,
+    head: { size: [1.0, 0.66, 0.74], top: 0.31, bottom: 0.35, center: [0, 1.26, 0], exponent: 2.15 },
+    // Colonna: [x, y, z, raggio] dal collo al bacino, con pancia leggermente in avanti.
+    spine: [[0, 1.08, -0.03, 0.15], [0, 0.93, -0.035, 0.155], [0, 0.78, -0.01, 0.195], [0, 0.52, 0.035, 0.25], [0, 0.38, 0.0, 0.215]],
+    eye: { radius: 0.112, position: [0.31, 1.3] },
     mouth: { width: 0.44, y: 1.16 },
-    gills: { x: 0.46, tiltBack: 15, lengths: [0.46, 0.52, 0.4], angles: [50, 15, -20], filaments: 12 },
-    arm: { shoulder: [0.2, 0.86, 0.04], length: 0.42, hand: 0.12, radius: [0.075, 0.055] },
-    leg: { hip: [0.15, 0.24, 0.02], length: 0.25, radius: [0.11, 0.085] },
-    tail: { start: [0, 0.34, -0.2], length: 1.3, radius: [0.17, 0.02], bones: 6 },
-    fin: { startY: 0.7, maxHeight: 0.42, peakAt: 0.6 },
+    gills: { x: 0.46, tiltBack: 15, lengths: [0.56, 0.6, 0.48], angles: [48, 12, -22], filaments: 44 },
+    arm: { shoulder: [0.165, 0.85, 0.03], length: 0.42, hand: 0.12, radius: [0.092, 0.038] },
+    leg: { hip: [0.15, 0.29, 0.02], length: 0.25, radius: [0.112, 0.062] },
+    tail: { start: [0, 0.36, -0.06], length: 1.75, radius: [0.215, 0.012], bones: 6 },
+    fin: { startY: 0.74, maxHeight: 0.27, peakAt: 0.62 },
     // Perni della gerarchia (altezze da terra).
     pivots: { hips: 0.3, chest: 0.72, neck: 1.02 },
 };
@@ -25,7 +26,7 @@ export const AXOLOTL = {
 export const MORPHS = {
     leucistico: {
         label: "Leucistico",
-        skin: "#FBEFE6", belly: "#FFF7F0", blush: "#F4A6AE", gillBase: "#F08FA0", gillTip: "#E0447A",
+        skin: "#FBEFE6", belly: "#FFF7F0", blush: "#F4A6AE", gillBase: "#F29DB0", gillTip: "#E0447A",
         fin: "#E9AEBB", eye: "#2A2466", eyeGlow: "#5A4BD0", mouthLine: "#B5566A", mouthInside: "#8E2F47",
         tongue: "#F07F8C", rim: "#B9A8FF",
     },

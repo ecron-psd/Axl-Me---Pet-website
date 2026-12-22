@@ -1,7 +1,7 @@
 // Axl, l'axolotl: personaggio procedurale costruito secondo AXOLOTL_CHARACTER.md.
-// Testone a superellissoide, corpo a pera, branchie a piuma, coda a S con pinna,
-// braccia e gambe a tubo morbido mosse con IK a due ossa. Nessuna texture: solo
-// colori per vertice, pelle opaca con bordo luminoso (Fresnel).
+// Testa, collo, busto, arti e coda sono una pelle unica (vedi organic.js) mossa da 17 ossa,
+// con IK a due ossa per le braccia. Branchie a piuma, pinna a raggi, occhi con iride e palpebra.
+// Nessuna texture: colori per vertice, bordo luminoso e luce diffusa nello shader.
 //
 // Il controller (main.js) imposta: yaw, speed, pose ("stand" | "sit" | "sleep"),
 // mood (chiave d'umore), look (punto da guardare), dance, tuck; e lancia i gesti con play().
@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { AXOLOTL as A, MORPHS } from "./character.js";
 import { smoothstep, clamp } from "./noise.js";
+import { smin, chain, surfaceNets } from "./organic.js";
 
 const { damp, lerp } = THREE.MathUtils;
 const TAU = Math.PI * 2;
@@ -17,7 +18,6 @@ const CHEST_Y = A.pivots.chest;
 const NECK_Y = A.pivots.neck;
 const HC = A.head.center;
 const HA = A.head.size[0] / 2;
-const HB = A.head.size[1] / 2;
 const HD = A.head.size[2] / 2;
 const HE = A.head.exponent;
 
@@ -32,14 +32,17 @@ const _c2 = new THREE.Color();
 const Y_UP = new THREE.Vector3(0, 1, 0);
 
 // --- Superficie della testa (coordinate locali della testa) --------------------
-/** Profondità della superellissoide nel punto (x, y), lato frontale. */
+// Semialtezze sopra/sotto e altezza della bocca rispetto al centro.
+const HBT = A.head.top;
+const HBB = A.head.bottom;
+const MY = A.mouth.y - A.head.center[1];
+const cheekW = (y) => 1 + 0.07 * Math.exp(-(((y + 0.11) / 0.15) ** 2)) - 0.05 * smoothstep(0.05, 0.3, y);
 function superZ(x, y) {
-    const r = 1 - Math.abs(x / HA) ** HE - Math.abs(y / HB) ** HE;
+    const r = 1 - Math.abs(x / (HA * cheekW(y))) ** HE - Math.abs(y / (y > 0 ? HBT : HBB)) ** HE;
     return r > 0 ? HD * r ** (1 / HE) : 0;
 }
-/** Muso pieno e largo, appena sporgente (mai a punta). */
-const muzzle = (x, y) => 0.034 * Math.exp(-((x / 0.3) ** 2 + ((y + 0.07) / 0.15) ** 2));
-/** Superficie frontale reale della testa, muso compreso. */
+const muzzle = (x, y) => 0.075 * Math.exp(-((x / 0.34) ** 2 + ((y + 0.06) / 0.15) ** 2))
+    - 0.032 * smoothstep(MY - 0.005, MY - 0.05, y) * Math.exp(-((x / 0.3) ** 4));
 function faceZ(x, y) {
     const z = superZ(x, y);
     return z + muzzle(x, y) * smoothstep(0, 0.15, z);
@@ -175,6 +178,12 @@ function withRim(mat, power = 3, intensity = 0.35) {
             "#include <opaque_fragment>",
             /* glsl */ `{
                 float fres = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+                
+                #if NUM_DIR_LIGHTS > 0
+                    float nl = dot(normalize(normal), directionalLights[0].direction);
+                    float wrapL = clamp((nl + 0.55) / 1.55, 0.0, 1.0) - clamp(nl, 0.0, 1.0);
+                    outgoingLight += diffuseColor.rgb * vec3(1.0, 0.62, 0.58) * max(wrapL, 0.0) * directionalLights[0].color * RECIPROCAL_PI * 0.8;
+                #endif
                 outgoingLight += uRimColor * pow(fres, ${power.toFixed(1)}) * uRimIntensity;
             }
             #include <opaque_fragment>`,
@@ -186,24 +195,30 @@ function withRim(mat, power = 3, intensity = 0.35) {
 
 // --- Geometrie di base ------------------------------------------------------------
 /** Mano (e piede): palmo tondo con 4 dita corte. +Z = verso delle dita, +Y = dorso. */
-function handGeometry() {
-    const palm = new THREE.SphereGeometry(1, 14, 10);
-    palm.scale(0.062, 0.034, 0.058);
+function handGeometry(nf = 4) {
+    const palm = new THREE.SphereGeometry(1, 16, 12);
+    palm.scale(0.054, 0.038, 0.066);
     const parts = [palm];
-    for (let d = 0; d < 4; d++) {
-        const a = -0.62 + (1.24 * d) / 3;
-        const len = d === 1 || d === 2 ? 0.05 : 0.038;
-        const f = new THREE.CapsuleGeometry(0.021, len, 3, 8);
-        f.rotateX(Math.PI / 2);
-        f.translate(0, 0, len / 2);
-        f.rotateY(a);
-        f.translate(Math.sin(a) * 0.04, -0.004, Math.cos(a) * 0.04);
+    for (let d = 0; d < nf; d++) {
+        const u = d / (nf - 1);
+        const a = -0.85 + 1.7 * u;
+        const len = 0.075 + 0.035 * Math.sin(Math.PI * (0.15 + 0.7 * u));
+        const f = new THREE.CapsuleGeometry(0.019, len, 4, 8, 6);
+        f.rotateX(Math.PI / 2); f.translate(0, 0, len / 2);
+        const q = f.attributes.position;
+        for (let i = 0; i < q.count; i++) {
+            const k = clamp(q.getZ(i) / len, 0, 1);
+            const w = 1.15 - 0.55 * k + 0.12 * Math.exp(-(((k - 0.93) / 0.1) ** 2));
+            q.setXYZ(i, q.getX(i) * w, q.getY(i) * w - 0.012 * k * k, q.getZ(i));
+        }
+        f.computeVertexNormals();
+        f.rotateY(a); f.translate(Math.sin(a) * 0.035, -0.002, Math.cos(a) * 0.035);
         parts.push(f);
     }
     const g = mergeGeometries(parts);
     const pos = g.attributes.position;
     const tint = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) tint[i] = smoothstep(0.03, 0.08, Math.hypot(pos.getX(i), pos.getZ(i)));
+    for (let i = 0; i < pos.count; i++) tint[i] = smoothstep(0.03, 0.14, Math.hypot(pos.getX(i), pos.getZ(i)));
     g.setAttribute("tint", new THREE.BufferAttribute(tint, 1));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
     return g;
@@ -212,42 +227,32 @@ function handGeometry() {
 /** Branchia: stelo conico e 12 filamenti (6 per lato), uniti in una sola geometria.
  *  Locale: +X lungo lo stelo, piano della piuma = XY, +Z in avanti. */
 function gillGeometry(L, side, nFil) {
-    const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(L * 0.5, side * L * 0.1, 0),
-        new THREE.Vector3(L, side * L * 0.05, -0.01),
-    );
-    const stem = staticTube(curve, 12, 8, (t) => lerp(0.045, 0.015, t) * (t > 0.96 ? Math.sqrt(Math.max(0, (1 - t) / 0.04)) * 0.6 + 0.4 : 1), null);
-    const stemTint = new Float32Array(stem.attributes.position.count).map((_, i) => smoothstep(0.35, 1, Math.floor(i / 9) / 11) * 0.7);
-    stem.setAttribute("tint", new THREE.BufferAttribute(stemTint, 1));
+    const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(0, 0, 0), new THREE.Vector3(L * 0.4, -side * L * 0.1, 0.01),
+        new THREE.Vector3(L * 0.8, side * L * 0.02, -0.02), new THREE.Vector3(L * 0.98, side * L * 0.3, -0.05));
+    const stem = staticTube(curve, 20, 8, (t) => 0.004 + 0.052 * (1 - t) ** 1.3, null);
+    stem.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(stem.attributes.position.count).map((_, i) => 0.6 * smoothstep(0.1, 1, Math.floor(i / 9) / 19)), 1));
     const parts = [stem];
-    const per = nFil / 2;
-    const P = new THREE.Vector3();
-    const T = new THREE.Vector3();
-    for (let k = 0; k < per; k++) {
-        const t = 0.26 + (0.68 * k) / (per - 1);
-        curve.getPointAt(t, P);
-        curve.getTangentAt(t, T);
-        for (const s of [1, -1]) {
-            const len = lerp(0.06, 0.12, Math.sin(Math.PI * ((k + 0.5) / per))) * (t > 0.85 ? 0.85 : 1);
-            const dir = new THREE.Vector3(0, s, 0).multiplyScalar(Math.sin(0.82)).addScaledVector(T, Math.cos(0.82));
-            dir.z += (s > 0 ? 0.18 : 0.3) * (k % 2 ? 1 : -0.6);
-            dir.normalize();
-            const r = 0.024;
-            const f = new THREE.CapsuleGeometry(r, len, 3, 6);
-            f.deleteAttribute("uv");
-            f.translate(0, len / 2 + r * 0.5, 0);
-            f.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y_UP, dir));
-            f.translate(P.x, P.y, P.z);
-            const tint = new Float32Array(f.attributes.position.count);
-            const fp = f.attributes.position;
-            for (let i = 0; i < fp.count; i++) {
-                const along = _v.set(fp.getX(i), fp.getY(i), fp.getZ(i)).sub(P).dot(dir) / (len + r);
-                tint[i] = 0.55 + 0.45 * smoothstep(0, 1, along);
-            }
-            f.setAttribute("tint", new THREE.BufferAttribute(tint, 1));
-            parts.push(f);
+    const per = nFil / 2, P = new THREE.Vector3(), T = new THREE.Vector3();
+    for (let k = 0; k < per; k++) for (const s of [1, -1]) {
+        const j = Math.sin(k * 12.9 + s * 4.1 + L * 50) * 0.5;
+        const t = clamp(0.14 + (0.85 * (k + j * 0.5)) / (per - 1), 0.1, 0.99);
+        curve.getPointAt(t, P); curve.getTangentAt(t, T);
+        const len = (0.03 + 0.14 * Math.sin(Math.PI * t ** 0.8) ** 0.8) * (1 + j * 0.25);
+        const f = new THREE.CylinderGeometry(0.0025, 0.0115, len, 5, 4);
+        f.deleteAttribute("uv"); f.translate(0, len / 2, 0);
+        const q = f.attributes.position, tint = new Float32Array(q.count);
+        const nrm = new THREE.Vector3(-T.y, T.x, 0).multiplyScalar(s).normalize();
+        const dir = nrm.clone().multiplyScalar(0.8).addScaledVector(T, 0.6); dir.z += j * 0.5; dir.normalize();
+        for (let i = 0; i < q.count; i++) tint[i] = 0.45 + 0.55 * smoothstep(0, 0.8, q.getY(i) / len);
+        f.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y_UP, dir));
+        for (let i = 0; i < q.count; i++) {
+            const y = clamp((tint[i] - 0.45) / 0.55, 0, 1), c = len * 0.28 * y * y;
+            q.setXYZ(i, q.getX(i) + T.x * c + P.x, q.getY(i) + T.y * c + P.y, q.getZ(i) - c * 0.3 + P.z);
         }
+        f.computeVertexNormals();
+        f.setAttribute("tint", new THREE.BufferAttribute(tint, 1));
+        parts.push(f);
     }
     const g = mergeGeometries(parts);
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
@@ -269,6 +274,15 @@ function blushTexture() {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
 }
+
+function mottle(c, pos, i, P) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = Math.sin(x * 9 + 1.3 * Math.sin(y * 7)) * Math.sin(y * 11 + z * 6) * Math.sin(z * 8 + x * 4);
+    return c.lerp(P.blush, 0.03 + 0.05 * n);
+}
+const gillColor = (P, t) => (t < 0.4 ? _c.copy(P.skin).lerp(P.gillBase, t / 0.4) : _c.copy(P.gillBase).lerp(P.gillTip, (t - 0.4) / 0.6));
+
+const REST_PITCH = [-0.62, -0.3, 0.02, 0.22, 0.38, 0.45];
 
 // --- Parametri di posa ------------------------------------------------------------
 const NUM_KEYS = [
@@ -369,7 +383,7 @@ const GESTURES = {
     }) },
     // Mani sulle guance: spalle su, testa giù, guance rosa, occhi chiusi ad arco.
     cheeks: { dur: 2.0, fn: () => ({
-        handL: [0.38, 1.08, 0.26], handR: [-0.38, 1.08, 0.26], chestLift: 0.03, headPitch: 0.1,
+        handL: [0.4, 1.05, 0.29], handR: [-0.4, 1.05, 0.29], chestLift: 0.03, headPitch: 0.1,
         blush: 1, happyEyes: 1, eyes: 0, smile: 0.9, gills: 0.35,
     }) },
     // Gioia: piccolo salto, braccia aperte, una gamba sollevata.
@@ -505,6 +519,7 @@ export class Axolotl {
         this.buildGills();
         this.buildLimbs();
         this.buildTail();
+        this.buildSkin();
         this.setMorph(morph);
         this.update(0, 0, 1);
     }
@@ -522,7 +537,19 @@ export class Axolotl {
             vertexColors: true, roughness: 0.5, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false,
             emissiveIntensity: 0,
         }), 2, 0.4);
+        const base = this.finMat.onBeforeCompile;
+        this.finMat.onBeforeCompile = (sh) => {
+            base(sh);
+            sh.vertexShader = "attribute vec2 aFin;\nvarying vec2 vFin;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvFin = aFin;");
+            sh.fragmentShader = "varying vec2 vFin;\n" + sh.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+                float ray = abs(fract(vFin.x * 34.0 - vFin.y * 1.6) - 0.5) * 2.0;
+                float vein = smoothstep(0.80, 1.0, ray) * (1.0 - 0.6 * vFin.y);
+                diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.60, 0.68), vein * 0.55);
+                diffuseColor.a = mix(0.92, 0.50, smoothstep(0.0, 0.9, vFin.y)) + vein * 0.12 + 0.25 * smoothstep(0.94, 1.0, vFin.y);`);
+        };
+        this.finMat.customProgramCacheKey = () => "axo-fin2";
         this.eyeMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.03 });
+        this.lidMat = new THREE.MeshPhysicalMaterial({ color: "#D98FA6", roughness: 0.45, clearcoat: 0.4 });
         this.shineMat = new THREE.MeshBasicMaterial({ color: "#ffffff" });
         this.lineMat = new THREE.MeshBasicMaterial({ color: "#B5566A" });
         const flat = (offset) => new THREE.MeshBasicMaterial({
@@ -533,6 +560,151 @@ export class Axolotl {
         this.blushMat = new THREE.MeshBasicMaterial({ map: blushTexture(), transparent: true, depthWrite: false, opacity: 0 });
     }
 
+    /** Volumi della pelle a riposo, in coordinate di root. */
+    skinField() {
+        const t0 = A.tail.start, n = A.tail.bones, seg = A.tail.length / n;
+        const T = [[...t0]];
+        for (let i = 0; i < n; i++) { const p = REST_PITCH[i], a = T[i]; T.push([0, a[1] + Math.sin(p) * seg, a[2] - Math.cos(p) * seg]); }
+        this.tailRest = T;
+        const tail = T.map((p, i) => [...p, Math.max(0.02, lerp(A.tail.radius[0], A.tail.radius[1], (i / n) ** 0.8))]);
+        const torso = A.spine;
+        const limbs = this.limbs.map((L) => {
+            const s = L.s, arm = L.kind === "arm";
+            const a = arm ? [s * A.arm.shoulder[0], A.arm.shoulder[1], A.arm.shoulder[2]] : [s * A.leg.hip[0], A.leg.hip[1], A.leg.hip[2]];
+            const d = arm ? [s * 0.8, -0.58, 0.12] : null;
+            const b = arm ? a.map((v, i) => v + d[i] * L.l1) : [s * 0.18, 0.165, 0.07];
+            const c = arm ? b.map((v, i) => v + d[i] * (L.l2 - 0.03)) : [s * 0.17, 0.06, 0.03];
+            const [r0, r1] = L.r;
+            L.rest = [a, b, c].map((p) => new THREE.Vector3(...p));
+            return [[...a, r0], [...b, lerp(r0, r1, 0.62)], [...c, r1]];
+        });
+        const P = [0, 0, 0], info = { head: 0, body: 0, tail: 0, limb: [0, 0, 0, 0], u: [0, 0, 0, 0], tu: 0 };
+        const head = (p) => {
+            const y = p[1] - HC[1]; let z = p[2]; const x = p[0];
+            z -= muzzle(x, y) * smoothstep(0, 0.15, z);
+            const rho = (Math.abs(x / (HA * cheekW(y))) ** HE + Math.abs(y / (y > 0 ? HBT : HBB)) ** HE + Math.abs(z / HD) ** HE) ** (1 / HE);
+            return Math.sqrt(x * x + y * y + z * z) * (1 - 1 / Math.max(rho, 0.05));
+        };
+        const f = (p) => {
+            P[0] = p[0] / 1.07; P[1] = p[1]; P[2] = p[2];
+            info.body = chain(P, torso);
+            // Lontano da una parte il suo volume non conta: saltarlo dimezza i tempi.
+            info.tail = 9; info.tu = 0;
+            if (p[1] < 0.85 && p[2] < 0.4) { info.tail = chain(p, tail, 0.012); info.tu = chain.u; }
+            info.head = p[1] > 0.78 ? head(p) : 9;
+            let d = smin(info.body, info.tail, 0.16);
+            for (let i = 0; i < 4; i++) {
+                const near = this.limbs[i].s * p[0] > -0.14
+                    && (i % 2 === 0 ? p[1] > 0.35 && p[1] < 1.12 && p[2] > -0.4 : p[1] < 0.55 && p[2] > -0.4);
+                info.limb[i] = near ? chain(p, limbs[i]) : 9;
+                info.u[i] = near ? chain.u : 0;
+            }
+            for (let i = 0; i < 4; i++) d = smin(d, info.limb[i], limbs[i][0][1] > 0.5 ? 0.13 : 0.085);
+            return smin(d, info.head, 0.11);
+        };
+        return { f, info };
+    }
+
+    buildSkin() {
+        const t0 = performance.now();
+        const { f, info } = this.skinField();
+        this.field = f;
+        const g = surfaceNets(f, [-0.62, -0.03, -1.85], [0.62, 1.64, 0.52], this.low ? 0.032 : 0.023);
+        const pos = g.attributes.position, n = pos.count;
+        // Ossa: 0 anche, 1 petto, 2 testa, 3-10 arti (2 ciascuno), 11-16 coda
+        const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+        this.skinTint = { ext: new Float32Array(n), head: new Float32Array(n) };
+        const p = [0, 0, 0], w = new Float32Array(17);
+        for (let i = 0; i < n; i++) {
+            p[0] = pos.getX(i); p[1] = pos.getY(i); p[2] = pos.getZ(i); f(p); w.fill(0);
+            let left = 1; const y = p[1];
+            const wh = smoothstep(-0.07, 0.07, info.body - info.head) * smoothstep(0.86, 1.0, y);
+            w[2] += wh; left -= wh; let ext = 0;
+            for (let k = 0; k < 4 && left > 0; k++) {
+                const other = Math.min(info.body, info.tail);
+                const wl = smoothstep(-0.075, 0.075, other - info.limb[k]) * left * (k % 2 === 0 ? 1 : 1 - smoothstep(0.3, 0.42, y));
+                const lo = smoothstep(0.68, 1.32, info.u[k]);
+                w[3 + k * 2] += wl * (1 - lo); w[4 + k * 2] += wl * lo; left -= wl;
+                ext = Math.max(ext, wl * smoothstep(0.9, 2, info.u[k]) * 0.4);
+            }
+            const wt = smoothstep(-0.09, 0.09, info.body - info.tail) * left, tb = clamp(info.tu - 0.5, 0, 5), b0 = Math.floor(tb), fr = smoothstep(0, 1, tb - b0);
+            w[11 + b0] += wt * (1 - fr); w[Math.min(16, 12 + b0)] += wt * fr; left -= wt;
+            ext = Math.max(ext, wt * smoothstep(1.5, 6, info.tu) * 0.6);
+            const cw = smoothstep(0.42, 0.88, y); w[1] += left * cw; w[0] += left * (1 - cw);
+            const o = [...w.keys()].sort((a, b) => w[b] - w[a]).slice(0, 4), sum = o.reduce((a, b) => a + w[b], 0);
+            o.forEach((b, j) => { si[i * 4 + j] = b; sw[i * 4 + j] = w[b] / sum; });
+            this.skinTint.ext[i] = ext; this.skinTint.head[i] = wh;
+        }
+        g.setAttribute("skinIndex", new THREE.BufferAttribute(si, 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(sw, 4));
+        g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+        this.bones = Array.from({ length: 17 }, () => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; this.root.add(b); return b; });
+        const m = new THREE.SkinnedMesh(g, this.skin);
+        m.bind(new THREE.Skeleton(this.bones, this.bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+        m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = "skin";
+        m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, -0.3), 1.9);
+        g.boundingSphere = m.boundingSphere.clone();
+        this.root.add(m); this.skinMesh = m;
+        this.buildTouch();
+        this.finBack = Array.from({ length: 8 }, (_, i) => { const y = lerp(A.fin.startY, 0.56, i / 7); let z = -0.7; while (f([0, y, z]) > 0 && z < 0) z += 0.004; return [y, z]; });
+        this.buildMs = performance.now() - t0;
+    }
+
+    /** Volumi invisibili per carezze e clic: colpire la pelle animata sarebbe lento. */
+    buildTouch() {
+        this.skinMesh.raycast = () => {};
+        const geo = new THREE.SphereGeometry(1, 14, 10), mat = new THREE.MeshBasicMaterial();
+        const add = (part, parent, p, sx, sy = sx, sz = sx) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.visible = false; m.userData.part = part; m.position.set(...p); m.scale.set(sx, sy, sz);
+            parent.add(m);
+            return m;
+        };
+        add("head", this.head, [0, -0.01, 0.01], 0.53, 0.34, 0.4);
+        add("body", this.chest, [0, 0.07, -0.01], 0.22, 0.28, 0.2);
+        add("body", this.hips, [0, 0.17, 0.02], 0.285, 0.3, 0.26);
+        this.touchLimbs = this.limbs.map((L) => [0.35, 0.8].map(() => add("limb", this.root, [0, 0, 0], L.kind === "arm" ? 0.065 : 0.09)));
+        this.touchTail = [1, 2, 3, 4, 5].map((i) => add("tail", this.root, [0, 0, 0], lerp(0.2, 0.12, (i - 1) / 4)));
+    }
+
+    /** Matrici delle ossa come spostamento rispetto alla posa di riposo. */
+    updateSkin(F) {
+        const B = this.bones, M = (i) => B[i].matrix, inv = (y) => new THREE.Matrix4().makeTranslation(0, -y, 0);
+        const br = 1 + this.breath * 0.012;
+        const hc = new THREE.Matrix4().multiplyMatrices(this.hips.matrix, this.chest.matrix);
+        M(0).copy(this.hips.matrix).scale(_v.set(br, 1, br)).multiply(inv(HIPS_Y));
+        M(1).copy(hc).multiply(inv(CHEST_Y));
+        M(2).multiplyMatrices(hc, this.neck.matrix).multiply(inv(NECK_Y));
+        const seg = (bone, ra, rb, a, b, Q, stretch) => {
+            const rd = rb.clone().sub(ra), cd = b.clone().sub(a), k = stretch ? cd.length() / rd.length() : 1; rd.normalize(); cd.normalize();
+            const start = rd.clone().applyQuaternion(Q);
+            const q = new THREE.Quaternion().setFromUnitVectors(start, cd).multiply(Q);
+            const m = M(bone).makeRotationFromQuaternion(q);
+            if (k !== 1) { const s = clamp(k, 0.55, 1.5) - 1, e = new THREE.Matrix4().set(1 + s * rd.x * rd.x, s * rd.x * rd.y, s * rd.x * rd.z, 0, s * rd.x * rd.y, 1 + s * rd.y * rd.y, s * rd.y * rd.z, 0, s * rd.x * rd.z, s * rd.y * rd.z, 1 + s * rd.z * rd.z, 0, 0, 0, 0, 1); m.multiply(e); }
+            m.setPosition(0, 0, 0); const o = ra.clone().applyMatrix4(m); m.setPosition(a.x - o.x, a.y - o.y, a.z - o.z);
+        };
+        const qc = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hc));
+        const qh = this.hips.quaternion;
+        this.limbs.forEach((L, k) => {
+            const arm = L.kind === "arm", Q = arm ? qc : qh;
+            seg(3 + k * 2, L.rest[0], L.rest[1], L.sp, L.elbow, Q, !arm);
+            seg(4 + k * 2, L.rest[1], L.rest[2], L.elbow, L.tip, Q, !arm);
+        });
+        const basis = (d) => { const u = new THREE.Vector3(0, 1, 0).addScaledVector(d, -d.y).normalize(); return new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(d, u), u, d); };
+        for (let i = 0; i < 6; i++) {
+            const ra = new THREE.Vector3(...this.tailRest[i]), rd = new THREE.Vector3(...this.tailRest[i + 1]).sub(ra).normalize();
+            const a = this.tailBones[i], cd = this.tailBones[i + 1].clone().sub(a).normalize();
+            const m = M(11 + i).multiplyMatrices(basis(cd), basis(rd).transpose());
+            const o = ra.applyMatrix4(m); m.setPosition(a.x - o.x, a.y - o.y, a.z - o.z);
+        }
+        for (const b of B) b.matrixWorldNeedsUpdate = true;
+        this.touchLimbs.forEach(([a, b], i) => {
+            const L = this.limbs[i];
+            a.position.lerpVectors(L.sp, L.elbow, 0.8);
+            b.position.lerpVectors(L.elbow, L.tip, 0.6);
+        });
+        this.touchTail.forEach((t, i) => t.position.copy(this.tailBones[i + 1]));
+    }
+
     mesh(geo, mat, part, parent, shadow = true) {
         const m = new THREE.Mesh(geo, mat);
         m.userData.part = part;
@@ -541,74 +713,12 @@ export class Axolotl {
         return m;
     }
 
-    buildBody() {
-        // Pera morbida: spalle 0.42, pancia 0.58 a y 0.46, profondità 0.50. Niente muscoli né ombelico.
-        const b = A.body;
-        const prof = [
-            [0, b.yMin], [0.12, b.yMin + 0.012], [0.21, b.yMin + 0.05], [0.265, 0.33], [b.bellyW / 2, b.bellyY],
-            [0.282, 0.58], [0.25, 0.72], [0.222, 0.86], [b.shoulderW / 2, 0.96], [0.17, 1.04], [0.0, 1.09],
-        ].map(([r, y]) => new THREE.Vector2(r, y));
-        const curve = new THREE.SplineCurve(prof);
-        const pts = curve.getPoints(this.low ? 18 : 26);
-        pts[0].x = 0;
-        pts[pts.length - 1].x = 0;
-        let g = new THREE.LatheGeometry(pts, this.low ? 22 : 32, Math.PI);
-        g.deleteAttribute("uv");
-        g.deleteAttribute("normal");
-        g = mergeVertices(g);
-        const pos = g.attributes.position;
-        const depth = b.depth / b.bellyW;
-        const wBelly = new Float32Array(pos.count);
-        for (let i = 0; i < pos.count; i++) {
-            const y = pos.getY(i);
-            const z = pos.getZ(i) * depth;
-            pos.setZ(i, z);
-            pos.setY(i, y - HIPS_Y);
-            wBelly[i] = smoothstep(0.02, 0.2, z) * smoothstep(0.22, 0.36, y) * (1 - smoothstep(0.7, 0.92, y));
-        }
-        g.computeVertexNormals();
-        g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
-        this.bodyRest = Float32Array.from(pos.array);
-        this.bodyBelly = wBelly;
-        this.bodyBend = Float32Array.from({ length: pos.count }, (_, i) => smoothstep(0.42, 0.9, this.bodyRest[i * 3 + 1] + HIPS_Y));
-        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.35, 0), 0.75);
-        this.body = this.mesh(g, this.skin, "body", this.hips);
-        this.body.receiveShadow = true;
-        this.body.frustumCulled = false;
-    }
+    buildBody() {}
 
     buildHead() {
-        // Superellissoide 1.00 × 0.68 × 0.74, esponente 2.4: un fagiolo schiacciato.
-        const seg = this.low ? [36, 24] : [52, 36];
-        let g = new THREE.SphereGeometry(1, seg[0], seg[1], -Math.PI / 2);
-        g.deleteAttribute("uv");
-        g.deleteAttribute("normal");
-        g = mergeVertices(g);
-        const pos = g.attributes.position;
-        const n = pos.count;
-        this.headW = { belly: new Float32Array(n), blush: new Float32Array(n), ext: new Float32Array(n) };
-        for (let i = 0; i < n; i++) {
-            const dx = pos.getX(i);
-            const dy = pos.getY(i);
-            const dz = pos.getZ(i);
-            const t = (Math.abs(dx / HA) ** HE + Math.abs(dy / HB) ** HE + Math.abs(dz / HD) ** HE) ** (-1 / HE);
-            const x = dx * t;
-            const y = dy * t;
-            let z = dz * t;
-            z += muzzle(x, y) * smoothstep(0, 0.15, z);
-            pos.setXYZ(i, x, y, z);
-            this.headW.belly[i] = smoothstep(-0.06, -0.24, y) * smoothstep(-0.05, 0.2, z) * 0.85;
-            this.headW.blush[i] = Math.exp(-(((Math.abs(x) - 0.335) ** 2) + (y + 0.085) ** 2) / 0.0075) * smoothstep(0.05, 0.2, z) * 0.75;
-            this.headW.ext[i] = Math.exp(-(((Math.abs(x) - 0.47) ** 2) + (y - 0.02) ** 2 + (z + 0.04) ** 2) / 0.012) * 0.7;
-        }
-        g.computeVertexNormals();
-        g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-        this.headMesh = this.mesh(g, this.skin, "head", this.head);
-        this.headMesh.receiveShadow = true;
-
         // Occhi: affondati, quasi tutto iride, più chiari in basso, due riflessi uguali.
         const R = A.eye.radius;
-        const eg = new THREE.SphereGeometry(R, 24, 16);
+        const eg = new THREE.SphereGeometry(R, 32, 24);
         const ep = eg.attributes.position;
         eg.setAttribute("color", new THREE.BufferAttribute(new Float32Array(ep.count * 3), 3));
         this.eyeGeo = eg;
@@ -617,7 +727,9 @@ export class Axolotl {
         const arcGeo = new THREE.TorusGeometry(R * 0.78, 0.012, 6, 18, Math.PI);
         this.eyes = [];
         for (const s of [1, -1]) {
-            const [ex, ey, ez] = A.eye.position;
+            const [ex, ey] = A.eye.position;
+            const fz = faceZ(ex, ey - HC[1]);
+            const ez = fz - R * 0.5;
             const lid = new THREE.Group();
             lid.position.set(s * ex, ey - HC[1], ez);
             const ball = this.mesh(eg, this.eyeMat, "head", lid);
@@ -625,9 +737,15 @@ export class Axolotl {
             shine1.position.set(-0.32, 0.5, 0.8).normalize().multiplyScalar(R * 0.97);
             const shine2 = this.mesh(smallShine, this.shineMat, "head", lid, false);
             shine2.position.set(0.42, -0.42, 0.8).normalize().multiplyScalar(R * 0.99);
+            const rim = this.mesh(new THREE.TorusGeometry(R * 0.9, 0.0085, 6, 28), this.lidMat, "head", this.head, false);
+            const nn0 = faceNormal(s * ex, ey - HC[1], new THREE.Vector3());
+            rim.position.set(s * ex, ey - HC[1], ez).addScaledVector(nn0, R * 0.44);
+            rim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), nn0);
+            this.rims = this.rims || []; this.rims.push(rim);
             // Occhi chiusi: arco (∩ felice, ∪ nel sonno).
             const arc = this.mesh(arcGeo, this.lineMat, "head", this.head, false);
-            arc.position.set(s * ex, ey - HC[1] - 0.012, ez + R * 0.72);
+            arc.position.set(s * ex, ey - HC[1] - 0.012, ez).addScaledVector(nn0, R * 0.6);
+            arc.userData.q = rim.quaternion.clone();
             arc.visible = false;
             this.head.add(lid);
             this.eyes.push({ lid, ball, arc, side: s, shines: [shine1, shine2] });
@@ -701,7 +819,7 @@ export class Axolotl {
                 const Z = new THREE.Vector3(0, 0, 1).addScaledVector(X, -X.z).normalize();
                 const Yv = new THREE.Vector3().crossVectors(Z, X);
                 pivot.quaternion.setFromRotationMatrix(_m.makeBasis(X, Yv, Z));
-                const m = this.mesh(gillGeometry(L, s, G.filaments), this.gillMat, "head", pivot);
+                const m = this.mesh(gillGeometry(L, s, this.low ? 24 : G.filaments), this.gillMat, "head", pivot);
                 pivot.userData = { s, r, rest: pivot.quaternion.clone(), phase: r * 1.1 + (s > 0 ? 0 : 0.6) };
                 this.head.add(pivot);
                 this.gills.push(pivot);
@@ -713,19 +831,15 @@ export class Axolotl {
     buildLimbs() {
         const hand = handGeometry();
         this.handGeo = hand;
-        const foot = hand.clone();
+        const foot = handGeometry(5);
         foot.scale(1.3, 1.15, 1.3);
         this.footGeo = foot;
         this.limbs = [];
         for (const s of [1, -1]) {
             // Braccio: spalla (±0.20, 0.86, 0.04), 0.42 fino al polso + 0.12 di mano.
-            const arm = new Tube(16, this.low ? 8 : 10, this.skin);
-            arm.mesh.userData.part = "limb";
-            arm.mesh.castShadow = true;
-            this.root.add(arm.mesh);
             const handMesh = this.mesh(hand, this.skin, "limb", this.root);
             this.limbs.push({
-                kind: "arm", s, tube: arm, end: handMesh,
+                kind: "arm", s, end: handMesh,
                 anchor: new THREE.Vector3(s * A.arm.shoulder[0], A.arm.shoulder[1] - CHEST_Y, A.arm.shoulder[2]),
                 inner: new THREE.Vector3(s * 0.08, A.arm.shoulder[1] - CHEST_Y + 0.02, 0.0),
                 l1: A.arm.length / 2, l2: A.arm.length / 2 + 0.05,
@@ -734,13 +848,9 @@ export class Axolotl {
                 elbow: new THREE.Vector3(), tip: new THREE.Vector3(), sp: new THREE.Vector3(), spIn: new THREE.Vector3(),
             });
             // Gamba: corta e tozza, anca (±0.15, 0.24, 0.02).
-            const leg = new Tube(12, this.low ? 8 : 10, this.skin);
-            leg.mesh.userData.part = "limb";
-            leg.mesh.castShadow = true;
-            this.root.add(leg.mesh);
             const footMesh = this.mesh(foot, this.skin, "limb", this.root);
             this.limbs.push({
-                kind: "leg", s, tube: leg, end: footMesh,
+                kind: "leg", s, end: footMesh,
                 anchor: new THREE.Vector3(s * A.leg.hip[0], A.leg.hip[1] - HIPS_Y, A.leg.hip[2]),
                 inner: new THREE.Vector3(s * 0.08, A.leg.hip[1] - HIPS_Y + 0.08, 0.0),
                 l1: A.leg.length / 2, l2: A.leg.length / 2,
@@ -749,16 +859,16 @@ export class Axolotl {
                 elbow: new THREE.Vector3(), tip: new THREE.Vector3(), sp: new THREE.Vector3(), spIn: new THREE.Vector3(),
             });
         }
-        this.limbCurve = new THREE.CatmullRomCurve3([0, 1, 2, 3].map(() => new THREE.Vector3()), false, "centripetal");
     }
 
     buildTail() {
         // Coda: 6 ossa lungo una curva a S, raggio da 0.17 a 0.02; pinna a nastro sulla stessa curva.
         this.tailN = this.low ? 34 : 46;
-        this.tail = new Tube(this.tailN, this.low ? 10 : 14, this.skin);
-        this.tail.mesh.userData.part = "tail";
-        this.tail.mesh.castShadow = true;
-        this.root.add(this.tail.mesh);
+        this.tail = {
+            rings: this.tailN,
+            centers: Array.from({ length: this.tailN }, () => new THREE.Vector3()),
+            radii: new Float32Array(this.tailN),
+        };
         this.tailBones = Array.from({ length: A.tail.bones + 1 }, () => new THREE.Vector3());
         this.tailCurve = new THREE.CatmullRomCurve3(this.tailBones, false, "centripetal");
         this.tailUp = new THREE.Vector3();
@@ -780,6 +890,9 @@ export class Axolotl {
                 idx.push(a, b, a + 1, b, b + 1, a + 1);
             }
         }
+        const fa = new Float32Array(n * 4 * 2);
+        for (let i = 0; i < n * 4; i++) { fa[i * 2] = Math.floor(i / 4) / (n - 1); fa[i * 2 + 1] = i % 2; }
+        g.setAttribute("aFin", new THREE.BufferAttribute(fa, 2));
         g.setIndex(idx);
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.4, -0.5), 1.4);
         this.finMesh = this.mesh(g, this.finMat, "tail", this.root, false);
@@ -796,30 +909,32 @@ export class Axolotl {
         this.palette = P;
         const write = (attr, i, c) => attr.setXYZ(i, c.r, c.g, c.b);
 
-        const hc = this.headMesh.geometry.attributes.color;
-        for (let i = 0; i < hc.count; i++) {
-            _c.copy(P.skin).lerp(P.belly, this.headW.belly[i]).lerp(P.blush, Math.max(this.headW.blush[i], this.headW.ext[i]));
-            write(hc, i, _c);
+        {
+            const pos = this.skinMesh.geometry.attributes.position, col = this.skinMesh.geometry.attributes.color;
+            for (let i = 0; i < pos.count; i++) {
+                const x = Math.abs(pos.getX(i)), y = pos.getY(i), z = pos.getZ(i), h = y - HC[1], H = this.skinTint.head[i];
+                const chin = smoothstep(-0.1, -0.3, h) * smoothstep(-0.05, 0.2, z) * H;
+                const belly = smoothstep(0.05, 0.2, z) * smoothstep(0.24, 0.4, y) * (1 - smoothstep(0.7, 0.95, y));
+                const cheek = Math.exp(-((x - 0.345) ** 2 + (h + 0.095) ** 2) / 0.0085) * smoothstep(0.05, 0.2, z) * 0.75 * H;
+                const root = Math.exp(-((x - 0.47) ** 2 + (h - 0.02) ** 2 + (z + 0.06) ** 2) / 0.014) * 0.7 * H;
+                _c.copy(P.skin).lerp(P.belly, Math.max(chin, belly) * 0.7).lerp(P.blush, Math.max(cheek, root, this.skinTint.ext[i], belly * 0.14));
+                mottle(_c, pos, i, P); write(col, i, _c);
+            }
+            col.needsUpdate = true;
         }
-        hc.needsUpdate = true;
-        const bc = this.body.geometry.attributes.color;
-        for (let i = 0; i < bc.count; i++) write(bc, i, _c.copy(P.skin).lerp(P.belly, this.bodyBelly[i]));
-        bc.needsUpdate = true;
 
         for (const geo of [this.handGeo, this.footGeo]) {
             const col = geo.attributes.color;
             const tint = geo.attributes.tint;
-            for (let i = 0; i < col.count; i++) write(col, i, _c.copy(P.skin).lerp(P.blush, 0.35 + 0.4 * tint.getX(i)));
+            for (let i = 0; i < col.count; i++) write(col, i, _c.copy(P.skin).lerp(P.blush, 0.12 + 0.6 * tint.getX(i)));
             col.needsUpdate = true;
         }
-        for (const l of this.limbs) l.tube.paint((t) => _c.copy(P.skin).lerp(P.blush, smoothstep(0.55, 1, t) * 0.35));
-        this.tail.paint((t) => _c.copy(P.skin).lerp(P.blush, smoothstep(0.35, 1, t) * 0.6));
 
         for (const pivot of this.gills) {
             const geo = pivot.children[0].geometry;
             const col = geo.attributes.color;
             const tint = geo.attributes.tint;
-            for (let i = 0; i < col.count; i++) write(col, i, _c.copy(P.gillBase).lerp(P.gillTip, tint.getX(i)));
+            for (let i = 0; i < col.count; i++) write(col, i, gillColor(P, tint.getX(i)));
             col.needsUpdate = true;
         }
         const fc = this.finMesh.geometry.attributes.color;
@@ -834,9 +949,15 @@ export class Axolotl {
         const ep = this.eyeGeo.attributes.position;
         for (let i = 0; i < ec.count; i++) {
             const y = ep.getY(i) / A.eye.radius;
-            write(ec, i, _c.copy(P.eye).lerp(P.eyeGlow, smoothstep(0.1, -0.85, y) * 0.85));
+            const xx = ep.getX(i) / A.eye.radius, zz = ep.getZ(i) / A.eye.radius;
+            const ang = Math.acos(clamp(zz, -1, 1)), az = Math.atan2(y, xx);
+            const iris = smoothstep(0.42, 0.56, ang) * (1 - smoothstep(0.95, 1.2, ang));
+            const fib = 0.88 + 0.12 * Math.sin(az * 24);
+            _c.copy(P.eye).multiplyScalar(0.35).lerp(_c2.copy(P.eye).lerp(P.eyeGlow, 0.35 + 0.65 * smoothstep(0.5, -0.8, y)).multiplyScalar(fib * 1.5), iris);
+            write(ec, i, _c);
         }
         ec.needsUpdate = true;
+        this.lidMat.color.copy(P.skin).lerp(P.mouthLine, 0.55);
 
         this.lineMat.color.copy(P.mouthLine);
         this.insideMat.color.copy(P.mouthInside);
@@ -890,7 +1011,7 @@ export class Axolotl {
     }
 
     bellyWorld(out = new THREE.Vector3()) {
-        return this.hips.localToWorld(out.set(0, A.body.bellyY - HIPS_Y, 0.2));
+        return this.hips.localToWorld(out.set(0, A.spine[3][1] - HIPS_Y, 0.27));
     }
 
     forwardWorld(out = new THREE.Vector3()) {
@@ -992,7 +1113,8 @@ export class Axolotl {
                 o.bites = bites;
                 o.onBite?.(bites);
             }
-            item.scale.setScalar(Math.max(0.01, (o.scale0 ?? 1) * (1 - bites / 3.2)));
+            // Tra le mani il boccone si rimpicciolisce un po', così non copre il muso.
+            item.scale.setScalar(Math.max(0.01, (o.scale0 ?? 1) * (1 - 0.3 * grab) * (1 - bites / 3.2)));
             if (k > 0.97) item.visible = false;
         }
         if (o.scale0 === undefined) o.scale0 = item.scale.x;
@@ -1055,37 +1177,11 @@ export class Axolotl {
         this.neck.rotation.set(F.headPitch, F.headYaw, F.headRoll + tremor, "YXZ");
         this.root.updateMatrixWorld(true);
 
-        this.deformBody(F);
         this.updateFace(F, dt, time, motion);
         this.updateGills(F, time, motion);
         this.updateLimbs(F);
         this.updateTail(F, time, motion);
-    }
-
-    deformBody(F) {
-        // Pelle continua: la parte alta del corpo segue il petto (2 ossa sulla CPU) e la pancia respira.
-        _m.multiplyMatrices(this.chest.matrix, _m2.makeTranslation(0, -(CHEST_Y - HIPS_Y), 0));
-        const e = _m.elements;
-        const rest = this.bodyRest;
-        const pos = this.body.geometry.attributes.position.array;
-        const b = 1 + this.breath * 0.02;
-        for (let i = 0, n = rest.length / 3; i < n; i++) {
-            const k = i * 3;
-            const bw = this.bodyBelly[i] * 0.6 + 0.4 * smoothstep(0.1, 0.4, rest[k + 1] + 0.3);
-            const s = 1 + (b - 1) * bw;
-            const x = rest[k] * s;
-            const y = rest[k + 1];
-            const z = rest[k + 2] * s;
-            const w = this.bodyBend[i];
-            const tx = e[0] * x + e[4] * y + e[8] * z + e[12];
-            const ty = e[1] * x + e[5] * y + e[9] * z + e[13];
-            const tz = e[2] * x + e[6] * y + e[10] * z + e[14];
-            pos[k] = x + (tx - x) * w;
-            pos[k + 1] = y + (ty - y) * w;
-            pos[k + 2] = z + (tz - z) * w;
-        }
-        this.body.geometry.attributes.position.needsUpdate = true;
-        this.body.geometry.computeVertexNormals();
+        this.updateSkin(F);
     }
 
     updateFace(F, dt, time, motion) {
@@ -1105,8 +1201,9 @@ export class Axolotl {
             e.lid.visible = !showArc;
             e.ball.rotation.set(this.eyePitch, this.eyeYaw, 0);
             e.arc.visible = showArc;
-            if (showArc) e.arc.rotation.z = F.sleepEyes > F.happyEyes ? Math.PI : 0;
+            if (showArc) e.arc.quaternion.copy(e.arc.userData.q).multiply(_q.setFromAxisAngle(_v.set(0, 0, 1), F.sleepEyes > F.happyEyes ? Math.PI : 0));
         }
+        for (const rm of this.rims) { rm.visible = !showArc; rm.scale.set(F.eyeScale, Math.max(0.1, open) * F.eyeScale, 1); }
         this.blushMat.opacity = clamp(F.blush, 0, 1) * 0.75;
 
         // Bocca (ricalcolata solo se cambia).
@@ -1144,8 +1241,8 @@ export class Axolotl {
             const cols = this.mouthFill.userData.cols;
             for (let i = 0; i <= cols; i++) {
                 const t = -1 + (2 * i) / cols;
-                put(f.array, i * 6, t * hw, top(t), 0.004);
-                put(f.array, i * 6 + 3, t * hw, bot(t), 0.004);
+                put(f.array, i * 6, t * hw, top(t), 0.009);
+                put(f.array, i * 6 + 3, t * hw, bot(t), 0.009);
             }
             f.needsUpdate = true;
             const tg = this.tongue.geometry.attributes.position;
@@ -1154,8 +1251,8 @@ export class Axolotl {
                 const t = (-1 + (2 * i) / tc) * 0.52;
                 const lo = bot(t) + 0.004;
                 const h = (top(t) - bot(t)) * 0.52 * Math.sqrt(Math.max(0, 1 - (t / 0.52) ** 2));
-                put(tg.array, i * 6, t * hw, lo + h, 0.007);
-                put(tg.array, i * 6 + 3, t * hw, lo, 0.007);
+                put(tg.array, i * 6, t * hw, lo + h, 0.013);
+                put(tg.array, i * 6 + 3, t * hw, lo, 0.013);
             }
             tg.needsUpdate = true;
         }
@@ -1166,7 +1263,7 @@ export class Axolotl {
                 const t = -1 + (2 * i) / (n - 1);
                 const x = t * hw;
                 const y = fn(t);
-                tube.centers[i].set(x, y, faceZ(x, y) + 0.004);
+                tube.centers[i].set(x, y, faceZ(x, y) + 0.009);
                 tube.radii[i] = 0.0085 * Math.sin(Math.PI * (0.04 + 0.92 * (i / (n - 1)))) ** 0.5 * (tube === this.lipBottom ? 0.7 : 1);
             }
             tube.update(_v.set(0, 0, 1));
@@ -1209,51 +1306,20 @@ export class Axolotl {
                 L.sp.copy(L.anchor).applyMatrix4(hipsM);
                 L.spIn.copy(L.inner).applyMatrix4(hipsM);
             }
-            const tube = L.tube;
-            const n = tube.rings;
-            const [r0, r1] = L.r;
             let dir;
             if (L.kind === "arm") {
-                solveIK(L.sp, _v3.copy(target).clone(), L.l1, L.l2, L.pole, L.elbow, L.tip);
-                // Tubo morbido: dentro il corpo → spalla → gomito → polso.
+                solveIK(L.sp, target.clone(), L.l1, L.l2, L.pole, L.elbow, L.tip);
                 dir = _v2.subVectors(L.tip, L.elbow).normalize();
-                const wrist = new THREE.Vector3().copy(L.tip).addScaledVector(dir, -0.05);
-                const pts = this.limbCurve.points;
-                pts[0].copy(L.spIn);
-                pts[1].copy(L.sp);
-                pts[2].copy(L.elbow);
-                pts[3].copy(wrist);
-                this.limbCurve.updateArcLengths();
-                for (let i = 0; i < n; i++) {
-                    const u = i / (n - 1);
-                    this.limbCurve.getPoint(u, tube.centers[i]);
-                    tube.radii[i] = lerp(r0, r1, smoothstep(0.25, 1, u)) * (u < 0.2 ? 0.9 + u * 0.5 : 1);
-                }
             } else {
-                // Gamba corta e tozza: un'unica curva morbida dall'anca alla caviglia, senza ginocchio marcato.
-                // L'estremità è una calotta che si appoggia sul piede.
+                // Gamba corta: due ossa dall'anca alla caviglia, il ginocchio è appena accennato.
                 const ankle = L.tip.copy(target).add(_v3.set(0, 0.03, -0.035));
-                const ctrl = L.elbow.copy(L.sp).lerp(ankle, 0.5).add(_v3.set(L.s * 0.02, 0, 0.05));
-                for (let i = 0; i < n; i++) {
-                    const u = i / (n - 1);
-                    const a = (1 - u) * (1 - u);
-                    const b = 2 * u * (1 - u);
-                    const c = u * u;
-                    tube.centers[i].set(
-                        a * L.spIn.x + b * ctrl.x + c * ankle.x,
-                        a * L.spIn.y + b * ctrl.y + c * ankle.y,
-                        a * L.spIn.z + b * ctrl.z + c * ankle.z,
-                    );
-                    const cap = u > 0.72 ? Math.sqrt(Math.max(0, 1 - ((u - 0.72) / 0.28) ** 2)) : 1;
-                    tube.radii[i] = lerp(r0, r1, smoothstep(0.3, 0.72, u)) * cap;
-                }
+                L.elbow.copy(L.sp).lerp(ankle, 0.5).add(_v3.set(L.s * 0.02, 0, 0.05));
             }
-            tube.update(L.kind === "arm" ? _v3.set(0, 0, 1) : _v3.set(L.s, 0, 0));
 
             // Mano / piede: dita in avanti, dorso in alto.
             const end = L.end;
             if (L.kind === "arm") {
-                end.position.copy(L.tip);
+                end.position.copy(L.tip).addScaledVector(dir, 0.012);
                 const fwd = dir;
                 const up = _v3.set(0, 1, 0).lerp(new THREE.Vector3(0, 0, -1), smoothstep(0.3, 0.9, fwd.y));
                 if (fwd.y < -0.3) up.lerp(new THREE.Vector3(L.s, 0.2, 0), smoothstep(-0.3, -0.85, fwd.y));
@@ -1282,9 +1348,9 @@ export class Axolotl {
         const seg = A.tail.length / n;
         this.tailSide = damp(this.tailSide ?? this.restSide, this.restSide, 0.8, this.lastDt || 0);
         const s = this.tailSide;
-        const restYaw = [0, -0.16, -0.3, -0.08, 0.38, 0.85];
+        const restYaw = [0.05, 0.25, 0.7, 0.95, 0.55, -0.1];
         const curlYaw = [0.25, 0.95, 1.6, 2.2, 2.7, 3.05];
-        const restPitch = [-0.78, -0.42, -0.1, 0, 0.06, 0.16];
+        const restPitch = REST_PITCH;
         const curlPitch = [-0.7, -0.3, -0.05, 0, 0.02, 0.06];
         const wag = F.tailWag;
         const waveA = (0.1 + wag * 0.28 + this.walkW * 0.18) * motion;
@@ -1308,13 +1374,12 @@ export class Axolotl {
         for (let i = 0; i < N; i++) {
             const t = i / (N - 1);
             this.tailCurve.getPointAt(t, tube.centers[i]);
-            let r = lerp(r0, r1, t ** 0.85);
+            let r = lerp(r0, r1, t ** 0.62);
             if (t > 0.9) r *= Math.sqrt(Math.max(0, 1 - (t - 0.9) / 0.1)) * 0.6 + 0.4 * (1 - (t - 0.9) / 0.1);
             tube.radii[i] = r;
             // Appoggiata a terra: mai sotto il pavimento.
             tube.centers[i].y = Math.max(tube.centers[i].y, r * 0.92 + 0.005);
         }
-        tube.update(Y_UP);
         this.updateFin(F);
     }
 
@@ -1344,11 +1409,11 @@ export class Axolotl {
         // Tratto sulla schiena: dal centro della schiena verso la base della coda.
         for (let i = 0; i < backN; i++) {
             const u = i / backN;
-            const y = lerp(A.fin.startY, A.tail.start[1] + 0.06, u);
-            const z = -(this.bodyRadiusAt(y) * (A.body.depth / A.body.bellyW)) + 0.015;
+            const [y, bz] = this.finBack ? this.finBack[i] : [0.5, -0.2];
+            const z = bz + 0.02;
             inner.set(0, y - HIPS_Y, z).applyMatrix4(this.hips.matrix);
             up.set(0, 0.25, -1).transformDirection(this.hips.matrix);
-            const h = 0.025 + 0.06 * smoothstep(0, 1, u);
+            const h = 0.004 + 0.05 * smoothstep(0, 1, u);
             outer.copy(inner).addScaledVector(up, h);
             side.set(1, 0, 0).transformDirection(this.hips.matrix);
             put(inner, side);
@@ -1356,7 +1421,7 @@ export class Axolotl {
             put(inner, side);
             put(inner, side);
         }
-        const T = new THREE.Vector3();
+        const T = new THREE.Vector3(), jIn = inner.clone(), jOut = outer.clone();
         for (let i = 0; i < tube.rings; i++) {
             const t = i / (tube.rings - 1);
             const c = tube.centers[i];
@@ -1365,13 +1430,15 @@ export class Axolotl {
             up.set(0, 1, 0).addScaledVector(T, -T.y).normalize();
             side.crossVectors(T, up);
             let h;
-            if (t < peak) h = 0.085 + (H - 0.085) * smoothstep(0, 1, t / peak) ** 1.3;
+            if (t < peak) h = 0.085 + (H - 0.085) * smoothstep(0, 1, t / peak);
             else h = H * Math.sqrt(Math.max(0, 1 - ((t - peak) / (1 - peak)) ** 2.2));
             inner.copy(c).addScaledVector(up, r * 0.7);
             outer.copy(c).addScaledVector(up, r * 0.7 + h);
+            if (t < 0.24) { const j = 1 - smoothstep(0.02, 0.24, t); inner.lerp(jIn, j); outer.lerp(jOut, j); }
             put(inner, side);
             put(outer, side);
-            const hl = h * 0.45 * smoothstep(0.42, 0.7, t);
+            h *= 1 + 0.035 * Math.sin(t * 38);
+            const hl = h * 0.75 * smoothstep(0.12, 0.6, t);
             inner.copy(c).addScaledVector(up, -r * 0.7);
             outer.copy(c).addScaledVector(up, -(r + hl));
             outer.y = Math.max(outer.y, 0.006);
@@ -1380,17 +1447,5 @@ export class Axolotl {
         }
         this.finMesh.geometry.attributes.position.needsUpdate = true;
         this.finMesh.geometry.attributes.normal.needsUpdate = true;
-    }
-
-    bodyRadiusAt(y) {
-        // Raggio orizzontale del corpo a riposo all'altezza y (approssimato dal profilo).
-        const pts = [[0.2, 0.0], [0.25, 0.21], [0.33, 0.265], [0.46, 0.29], [0.58, 0.282], [0.72, 0.25], [0.86, 0.222], [0.96, 0.21]];
-        for (let i = 0; i < pts.length - 1; i++) {
-            if (y <= pts[i + 1][0]) {
-                const t = (y - pts[i][0]) / (pts[i + 1][0] - pts[i][0]);
-                return lerp(pts[i][1], pts[i + 1][1], clamp(t, 0, 1));
-            }
-        }
-        return 0.21;
     }
 }

@@ -7,6 +7,7 @@ import { Sound, FART_WORDS } from "./audio.js";
 import { createFood, createBall } from "./toys.js";
 import { clamp } from "./noise.js";
 import { cursorCss, setCursor } from "./cursors.js";
+import { FOOD_ICONS } from "./icons.js";
 
 const params = new URLSearchParams(location.search);
 const coarse = matchMedia("(pointer: coarse)").matches;
@@ -193,7 +194,7 @@ function updateBall(dt) {
     }
     // Urti con il pouf e con Axl.
     const pf = env.pouf;
-    for (const [cx, cz, r, soft] of [[pf.x, pf.z, pf.r + BALL_R, 0], [axo.root.position.x, axo.root.position.z, 0.65 + BALL_R, 1]]) {
+    for (const [cx, cz, r, soft] of [[pf.x, pf.z, pf.r + BALL_R, 0], [axo.root.position.x, axo.root.position.z, 0.56 + BALL_R, 1]]) {
         if (soft && poufState) continue;
         const dx = p.x - cx;
         const dz = p.z - cz;
@@ -804,6 +805,22 @@ function boop(zone, screen) {
 }
 
 // --- Interazioni con la stanza -------------------------------------------------------
+/** Pupazzetto toccato: dondola e squittisce; Axl si incuriosisce. */
+function pokeFigure(screen, i) {
+    const name = env.pokeFigure(i);
+    sound.boop();
+    game.floatText(screen, name, "boop");
+    if (!game.asleep && !axo.busy && !brain.task) axo.play("curious");
+}
+
+/** Tocco sull'orologio: la data vera di oggi (solo quando lo si tocca). */
+function showToday(screen) {
+    const today = new Date();
+    env.showRealDate(today);
+    sound.click();
+    game.floatText(screen, today.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), "boop");
+}
+
 /** Interruttori: lamp = indice di una lampada (solo quella), oppure tutte insieme. */
 function toggleLights(screen, lamp = null) {
     const single = lamp !== null && lamp !== undefined;
@@ -884,7 +901,7 @@ function pick() {
     const hit = raycaster.intersectObjects(targets, true)[0];
     if (!hit) return null;
     if (hit.object.userData.part) return { kind: "axo", zone: axo.partAt(hit), hit };
-    return { kind: hit.object.userData.kind, lamp: hit.object.userData.lamp ?? null, hit };
+    return { kind: hit.object.userData.kind, lamp: hit.object.userData.lamp ?? null, figure: hit.object.userData.figure ?? null, hit };
 }
 
 // --- Cursore a manina ---------------------------------------------------------
@@ -904,7 +921,7 @@ function updateCursor() {
         const icon = game.asleep ? "zzz" : { head: "heart", belly: "puff" }[p.zone] ?? null;
         return setCursor(canvas, "open", icon);
     }
-    if (p) return setCursor(canvas, "point", { lamp: "lamp", record: "music", pouf: "jump", ball: "ball", clock: "clock" }[p.kind] ?? null);
+    if (p) return setCursor(canvas, "point", { lamp: "lamp", record: "music", pouf: "jump", ball: "ball", clock: "clock", figure: "star" }[p.kind] ?? null);
     // Pavimento: si lascia cadere il cibo scelto.
     setCursor(canvas, "point", rayToFloor(tmp) ? currentFood : null);
 }
@@ -959,7 +976,7 @@ canvas.addEventListener("pointerdown", (e) => {
     const p = pick();
     Object.assign(press, {
         id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
-        time: performance.now(), kind: p?.kind ?? null, zone: p?.zone ?? null, lamp: p?.lamp ?? null, stroke: 0,
+        time: performance.now(), kind: p?.kind ?? null, zone: p?.zone ?? null, lamp: p?.lamp ?? null, figure: p?.figure ?? null, stroke: 0,
     });
     if (press.kind === "axo") canvas.setPointerCapture(e.pointerId);
     updateCursor();
@@ -981,7 +998,8 @@ canvas.addEventListener("pointerup", (e) => {
     if (press.kind === "ball") return clickBall(raycaster.ray.direction);
     if (press.kind === "lamp") return toggleLights(screen, press.lamp);
     if (press.kind === "record") return toggleMusic(screen, true);
-    if (press.kind === "clock") return game.floatText(screen, game.clockText(), "boop");
+    if (press.kind === "clock") return showToday(screen);
+    if (press.kind === "figure") return pokeFigure(screen, press.figure);
     if (press.kind === "pouf") {
         if (game.asleep) return;
         hideHint();
@@ -1029,6 +1047,25 @@ const dialogs = ["help", "album"].map((id) => document.getElementById(id));
 const tray = document.getElementById("food-tray");
 const foodBtn = document.getElementById("btn-food");
 
+// Selettore: una scheda per cibo con icona a colori, due barrette (quanto sazia e quanto
+// rallegra) e l'etichetta del preferito o dello sgradito, una volta scoperti.
+const trayGrid = document.getElementById("tray-grid");
+const maxHunger = Math.max(...Object.values(FOODS).map((f) => f.hunger));
+const maxHappy = Math.max(...Object.values(FOODS).map((f) => f.happy));
+Object.entries(FOODS).forEach(([k, f], i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.dataset.food = k;
+    b.title = f.text;
+    b.setAttribute("aria-keyshortcuts", String(i + 1));
+    b.setAttribute("aria-label", `${f.label}: sazietà più ${f.hunger}, felicità più ${f.happy}. ${f.text}`);
+    b.innerHTML = `${FOOD_ICONS[k]}<span class="name">${f.label}</span>
+        <span class="meters" aria-hidden="true"><i class="meter hunger" style="--v:${f.hunger / maxHunger}"></i><i class="meter happy" style="--v:${f.happy / maxHappy}"></i></span>
+        <span class="tag"></span><kbd aria-hidden="true">${i + 1}</kbd>`;
+    trayGrid.append(b);
+});
+
 function renderTray() {
     const s = game.state;
     tray.querySelectorAll("[data-food]").forEach((b) => {
@@ -1039,8 +1076,7 @@ function renderTray() {
         tag.dataset.kind = s.knownFav && s.favorite === k ? "fav" : "dis";
     });
     foodBtn.querySelector(".label").textContent = FOODS[currentFood].label;
-    const icon = tray.querySelector(`[data-food="${currentFood}"] svg`);
-    foodBtn.querySelector("svg").replaceWith(icon.cloneNode(true));
+    foodBtn.querySelector("svg").outerHTML = FOOD_ICONS[currentFood];
 }
 
 function openTray() {
@@ -1209,6 +1245,9 @@ function adaptQuality(dt) {
 const camTarget = new THREE.Vector3();
 const lookAt = new THREE.Vector3();
 let camLift = 0; // la camera sale quando Axl è in alto (sul pouf)
+// La visuale segue un po' Axl: si sposta di lato e avanti/indietro con lui, con un leggero ritardo.
+const camFollow = new THREE.Vector2();
+const FOLLOW = params.get("cam") ? 0 : 1;
 let running = true;
 let frozen = false; // ?pose: Axl resta nella posa di prova
 
@@ -1238,7 +1277,7 @@ function updateAxoShadow() {
     const pos = axo.root.position;
     const back = axo.forwardWorld(tmp).multiplyScalar(-0.45);
     axoShadow.position.set(pos.x + back.x, env.floorAt(pos.x, pos.z) + 0.12, pos.z + back.z);
-    axoShadow.scale.set(2.3, 3.0, 1);
+    axoShadow.scale.set(2.0, 2.6, 1);
     axoShadow.rotation.z = axo.yaw;
     axoShadow.material.opacity = poufState ? 0 : 0.85;
 }
@@ -1265,11 +1304,19 @@ function frame() {
     const py = pointerActive ? ndc.y : 0;
     const lift = Math.max(0, axo.root.position.y - env.floorAt(axo.root.position.x, axo.root.position.z));
     camLift = damp(camLift, lift, 2.5, dt);
-    camTarget.set(cameraBase.x + px * 0.35 * m, cameraBase.y + py * 0.2 * m + camLift * 0.5, cameraBase.z);
+    const ap = axo.root.position;
+    camFollow.x = damp(camFollow.x, clamp(ap.x, -4.5, 4.5) * FOLLOW, 1.2, dt);
+    camFollow.y = damp(camFollow.y, clamp(ap.z, -3, 3) * FOLLOW, 1.2, dt);
+    camTarget.set(
+        cameraBase.x + px * 0.35 * m + camFollow.x * 0.45,
+        cameraBase.y + py * 0.2 * m + camLift * 0.5,
+        cameraBase.z + camFollow.y * 0.35,
+    );
     camera.position.x = damp(camera.position.x, camTarget.x, 2, dt);
     camera.position.y = damp(camera.position.y, camTarget.y, 2, dt);
     camera.position.z = damp(camera.position.z, camTarget.z, 2, dt);
-    camera.lookAt(lookAt.copy(cameraLook).setY(cameraLook.y + camLift * 0.85));
+    lookAt.set(cameraLook.x + camFollow.x * 0.6, cameraLook.y + camLift * 0.85, cameraLook.z + camFollow.y * 0.3);
+    camera.lookAt(lookAt);
 
     renderer.render(scene, camera);
     adaptQuality(dt);

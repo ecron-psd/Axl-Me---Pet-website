@@ -144,6 +144,14 @@ h1 {
 }
 .mood-cure[hidden] { display: none; }
 
+/* Da quando si gioca con Axl (in alto a destra, sopra i bisogni). */
+.since {
+    margin: 0 0 2px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gold);
+}
+
 /* Testo solo per i lettori di schermo (l'orologio vero è sulla parete). */
 .sr-only {
     position: absolute;
@@ -276,6 +284,55 @@ button:focus-visible, .morph:focus-visible {
 .food-tray .tag { font-size: 0.65rem; font-weight: 700; min-height: 1em; color: var(--ink-soft); }
 .food-tray .tag[data-kind="fav"] { color: var(--pink); }
 .food-tray .tag[data-kind="dis"] { color: #ffb08a; }
+/* Schede del selettore: intestazione con legenda, griglia 3 × 2. */
+.food-tray { display: block; width: min(480px, calc(100vw - 2 * var(--gutter))); }
+.food-tray[hidden] { display: none; }
+.tray-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 8px 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--ink-soft);
+}
+.tray-head .legend { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.tray-head .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tray-head .dot + .dot, .tray-head .legend .dot:nth-of-type(2) { margin-left: 6px; }
+.dot.hunger { background: #ffb36b; }
+.dot.happy { background: var(--pink); }
+.tray-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.food-tray button { position: relative; }
+.food-tray kbd {
+    position: absolute;
+    top: 5px;
+    left: 7px;
+    font: 700 0.6rem var(--font-ui);
+    color: var(--ink-soft);
+    opacity: 0.7;
+}
+.food-tray svg.food-icon { width: 34px; height: 34px; }
+/* Le icone dei cibi sono a colori: niente contorno ereditato dal dock. */
+svg.food-icon { stroke: none; fill: none; }
+.meters { display: grid; gap: 3px; width: 70%; }
+.meter {
+    display: block;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    position: relative;
+}
+.meter::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transform: scaleX(var(--v));
+    border-radius: inherit;
+}
+.meter.hunger::after { background: linear-gradient(90deg, #e9813a, #ffb36b); }
+.meter.happy::after { background: linear-gradient(90deg, var(--pink-deep), var(--pink)); }
 
 /* ---------- Notifiche ed effetti ---------- */
 .toasts {
@@ -490,7 +547,7 @@ dialog h3 {
     .dock button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 0.66rem; }
     .dock .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .food-tray { bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 70px); }
-    .food-tray button { min-height: 68px; font-size: 0.72rem; }
+    .food-tray button { min-height: 92px; font-size: 0.72rem; }
     .mood-cure { font-size: 0.7rem; }
     .hint { bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 74px); font-size: 0.75rem; border-radius: 12px; }
     .toasts { top: calc(var(--gutter) + env(safe-area-inset-top) + 110px); }
@@ -512,6 +569,7 @@ dialog h3 {
     .mood-cure { display: none; }
     .food-tray { bottom: calc(var(--gutter) + 58px); }
     .food-tray button { min-height: 52px; padding: 6px 4px; }
+    .food-tray .meters, .tray-head .legend { display: none; }
     .food-tray .tag { display: none; }
 }
 

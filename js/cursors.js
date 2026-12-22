@@ -35,9 +35,12 @@ const BADGE_ICONS = {
     jump: `<path d="M25 28V21.6M22.3 24.3L25 21.6l2.7 2.7" fill="none" stroke="#7ee3c6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
     ball: `<circle cx="25" cy="25" r="3.3" fill="#ffc21f"/><path d="M21.7 25a3.3 3.3 0 0 0 6.6 0z" fill="#2448d0"/><path d="M25 21.7v6.6" stroke="#d6227a" stroke-width="1.2"/>`,
     bubble: `<circle cx="25" cy="25" r="3" fill="none" stroke="#ffcf6b" stroke-width="1.3"/><circle cx="24" cy="24" r=".8" fill="#fff"/>`,
+    star: `<path d="M25 21.2l1.1 2.4 2.6.3-1.9 1.8.5 2.6-2.3-1.3-2.3 1.3.5-2.6-1.9-1.8 2.6-.3z" fill="#ffcf6b"/>`,
     clock: `<circle cx="25" cy="25" r="3.6" fill="#f7f1e6" stroke="#ff7a1a" stroke-width="1.2"/><path d="M25 22.8V25l1.8 1" fill="none" stroke="#1a181c" stroke-width="1" stroke-linecap="round"/>`,
     verme: `<path d="M21.8 26.2c1-2 2-.1 3.2-1.5s2.2.5 3.2-1.2" fill="none" stroke="#ef6a70" stroke-width="1.9" stroke-linecap="round"/>`,
     gamberetto: `<path d="M27.6 22.8a3 3 0 1 0-.5 4.7" fill="none" stroke="#ff8a5c" stroke-width="1.9" stroke-linecap="round"/><path d="M27.1 27.5l1.4 1M27.1 27.5l.3 1.6" stroke="#ff8a5c" stroke-width="1" stroke-linecap="round"/>`,
+    pesciolino: `<path d="M21.6 25c1.2-2.2 4.4-2.6 6.2 0-1.8 2.6-5 2.2-6.2 0z" fill="#5aa9e6"/><path d="M27.6 25l1.8-1.5v3z" fill="#3f86c9"/><circle cx="23" cy="24.5" r=".55" fill="#14121a"/>`,
+    mirtilli: `<circle cx="23.6" cy="26.2" r="1.6" fill="#5b6ce0"/><circle cx="26.4" cy="26.2" r="1.6" fill="#5b6ce0"/><circle cx="25" cy="23.6" r="1.6" fill="#5b6ce0"/>`,
     crocchetta: `<circle cx="23.6" cy="26.2" r="1.4" fill="#c58a46"/><circle cx="26.4" cy="26.2" r="1.4" fill="#c58a46"/><circle cx="25" cy="23.7" r="1.4" fill="#c58a46"/>`,
     fragola: `<path d="M25 28.6c-2-1-3.2-3-3-4.6.8-.7 1.9-.8 3-.3 1.1-.5 2.2-.4 3 .3.2 1.6-1 3.6-3 4.6z" fill="#e0283a"/><path d="M23.6 22.4l1.4 1.2 1.4-1.2" fill="none" stroke="#5fc25a" stroke-width="1.1" stroke-linecap="round"/>`,
 };

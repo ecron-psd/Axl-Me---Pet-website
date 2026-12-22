@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="Axl, un axolotl 3D da nutrire, coccolare e far crescere, direttamente nel browser.">
     <meta name="theme-color" content="#efe7dc">
-    <title>Axl — axolotl 3D</title>
+    <title>Axl &amp; Me</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cellipse cx='32' cy='34' rx='22' ry='16' fill='%23FBEFE6'/%3E%3Cpath d='M12 28l-8-8M11 34l-9-1M52 28l8-8M53 34l9-1' stroke='%23E0447A' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='23' cy='33' r='3.5' fill='%232A2466'/%3E%3Ccircle cx='41' cy='33' r='3.5' fill='%232A2466'/%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,6 +35,7 @@
         </section>
 
         <section class="card stats" aria-label="Bisogni">
+            <p class="since" id="since">Insieme da oggi</p>
             <p class="sr-only" id="clock">Giorno 1 · 09:00</p>
             <div class="stat">
                 <span class="stat-label">Sazietà <b id="hunger-val">70</b></span>
@@ -52,22 +53,11 @@
     <p class="hint" id="hint">Tocca il pavimento per dargli da mangiare · accarezzalo sulla testa · tocca lampade, giradischi, pouf e palla</p>
 
     <div class="food-tray" id="food-tray" role="menu" aria-label="Scegli il cibo" hidden>
-        <button type="button" role="menuitemradio" data-food="verme" aria-keyshortcuts="1">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c2.5-4 4.5 2 7-1.5S15.5 9 18 12" /><circle cx="19.2" cy="11.6" r="1.1" /></svg>
-            <span class="name">Verme</span><span class="tag"></span>
-        </button>
-        <button type="button" role="menuitemradio" data-food="gamberetto" aria-keyshortcuts="2">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7a6 6 0 1 0-1 9.5" /><path d="M16 16.5l3 2.5M16 16.5l1-3.5M17 7l3-2M17 7l1.5 3" /></svg>
-            <span class="name">Gamberetto</span><span class="tag"></span>
-        </button>
-        <button type="button" role="menuitemradio" data-food="crocchetta" aria-keyshortcuts="3">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="14" r="3.2" /><circle cx="15.5" cy="15" r="3.2" /><circle cx="12" cy="8.5" r="3.2" /></svg>
-            <span class="name">Crocchetta</span><span class="tag"></span>
-        </button>
-        <button type="button" role="menuitemradio" data-food="fragola" aria-keyshortcuts="4">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20c-4-2-6.5-6-6-9.5 1.6-1.4 3.8-1.6 6-.5 2.2-1.1 4.4-.9 6 .5.5 3.5-2 7.5-6 9.5z" /><path d="M9 6.5l3 2.5 3-2.5M12 9V4" /></svg>
-            <span class="name">Fragola</span><span class="tag"></span>
-        </button>
+        <div class="tray-head">
+            <span>Scegli il cibo</span>
+            <span class="legend"><i class="dot hunger"></i>sazia <i class="dot happy"></i>rallegra</span>
+        </div>
+        <div class="tray-grid" id="tray-grid"></div>
     </div>
 
     <nav class="dock" aria-label="Azioni">
@@ -101,14 +91,14 @@
         <h2 id="help-title">Ciao, sono Axl</h2>
         <p class="lead">Un axolotl: un anfibio messicano che resta "bambino" per tutta la vita, con le branchie piumate fuori dalla testa.</p>
         <ul class="howto">
-            <li><b>Cibo</b> Scegli cosa dargli (verme, gamberetto, crocchetta, fragola) e tocca il pavimento. Ha un cibo preferito e uno che non sopporta: scoprili.</li>
+            <li><b>Cibo</b> Scegli cosa dargli (verme, gamberetto, pesciolino, crocchetta, fragola, mirtilli) e tocca il pavimento. Ha un cibo preferito e uno che non sopporta: scoprili.</li>
             <li><b>Coccole</b> Trascina sopra di lui. Adora le carezze sulla testa, la coda no. Occhio alla pancia.</li>
             <li><b>Gioca</b> Tocca la palla, il pouf (ci salta sopra) e le bolle dorate. Il giradischi ha cinque dischi liberi da copyright: toccalo per cambiare disco, e Axl balla.</li>
             <li><b>Umore</b> Può essere felice, sazio, giocherellone… oppure affamato, triste, annoiato, arrabbiato, assonnato o con il mal di pancia. Ogni umore negativo si cura in modo diverso: il suggerimento è sotto il suo nome.</li>
             <li><b>Giorno</b> Le ore passano (un giorno dura 24 minuti): guarda l'orologio sulla parete, nella finestrella c'è il giorno. Tocca una lampada per accenderla o spegnerla; il pulsante Luci le comanda tutte insieme. La sera ha sonno: al buio va a nanna. Se lo svegli brontola.</li>
             <li><b>Aspetto</b> Cambia il colore di Axl e guarda i traguardi.</li>
         </ul>
-        <p class="small">I bisogni calano anche a pagina chiusa. Tasti: F cibo, 1–4 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio.</p>
+        <p class="small">I bisogni calano anche a pagina chiusa. Tasti: F cibo, 1–6 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio.</p>
         <form method="dialog"><button class="cta" autofocus>Inizia</button></form>
     </dialog>
 

@@ -21,8 +21,10 @@ export const WAKE = 7;
 export const FOODS = {
     verme: { label: "Verme", hunger: 16, happy: 3, xp: 8, text: "Il classico: nutriente e saporito." },
     gamberetto: { label: "Gamberetto", hunger: 22, happy: 6, xp: 12, text: "Gustoso e saziante." },
+    pesciolino: { label: "Pesciolino", hunger: 25, happy: 7, xp: 12, text: "Il suo cibo naturale: sazia e mette allegria." },
     crocchetta: { label: "Crocchetta", hunger: 30, happy: 0, xp: 6, text: "Riempie tanto, ma è un po' noiosa." },
     fragola: { label: "Fragola", hunger: 6, happy: 12, xp: 10, sweet: true, text: "Un dolcetto: mette di buonumore e calma la rabbia." },
+    mirtilli: { label: "Mirtilli", hunger: 9, happy: 9, xp: 8, sweet: true, text: "Dolci e leggeri: buonumore senza appesantire, calmano la rabbia." },
 };
 
 /**
@@ -83,7 +85,7 @@ function defaultState() {
         morph: "leucistico", tried: ["leucistico"],
         eaten: 0, pets: 0, pearls: 0, kicks: 0,
         ...pickTastes(), knownFav: false, knownDis: false,
-        hour: 9, day: 1,
+        hour: 9, day: 1, startDate: Date.now(),
         achievements: [], lastSeen: Date.now(), seenHelp: false,
     };
 }
@@ -94,7 +96,7 @@ export class Game {
         this.state = this.load();
         this.el = Object.fromEntries(
             ["level", "xp-bar", "xp-text", "mood", "mood-cure", "hunger-bar", "happy-bar", "hunger-val", "happy-val",
-                "clock", "toasts", "fx", "morph-grid", "achievement-list"].map((id) => [id, document.getElementById(id)]),
+                "clock", "since", "toasts", "fx", "morph-grid", "achievement-list"].map((id) => [id, document.getElementById(id)]),
         );
         this.listeners = {};
         this.saveTimer = 0;
@@ -139,6 +141,7 @@ export class Game {
         s.hour = hours % 24;
         if (!MORPHS[s.morph]) s.morph = "leucistico";
         if (!Array.isArray(s.tried)) s.tried = [s.morph];
+        if (!s.startDate) s.startDate = Date.now(); // partite salvate prima che esistesse la data d'inizio
         if (!FOODS[s.favorite] || !FOODS[s.disliked]) Object.assign(s, pickTastes());
         return s;
     }
@@ -495,6 +498,8 @@ export class Game {
         e["happy-bar"].parentElement.dataset.low = s.happiness < 30;
         e["hunger-val"].textContent = Math.round(s.hunger);
         e["happy-val"].textContent = Math.round(s.happiness);
+        const start = new Date(s.startDate).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+        e.since.textContent = `Insieme dal ${start}`;
     }
 
     /** "Giorno 3 · 14:20" (a passi di 10 minuti). */

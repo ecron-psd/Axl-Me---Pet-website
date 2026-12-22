@@ -28,9 +28,24 @@ const RUG = { x: 0, z: 0.4, hw: 4.4, hd: 3.0, top: 0.1 };
 const _dir = new THREE.Vector3();
 const _c = new THREE.Color();
 
+/** Profilo di tornio addolcito: i punti diventano una curva continua (niente spigoli a gradini). */
+function smoothLathe(points, radial = 72, perPoint = 6) {
+    const v = points.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1])));
+    const pts = new THREE.SplineCurve(v).getPoints(v.length * perPoint);
+    for (const p of pts) p.x = Math.max(0, p.x);
+    pts[0].x = v[0].x;
+    pts[pts.length - 1].x = v[v.length - 1].x;
+    return new THREE.LatheGeometry(pts, radial);
+}
+
+/** Scatola con gli spigoli smussati (raggio limitato alle misure). */
+function rbox(w, h, d, r = 0.02, seg = 3) {
+    return new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
+}
+
 /** Cuscino imbottito: cubo arrotondato gonfiato al centro, con eventuali pieghe orizzontali. */
 function puffy(w, h, d, r, { bulge = 0.08, ridges = 0, ridgeAmp = 0.05, keepUv = false } = {}) {
-    let g = new RoundedBoxGeometry(w, h, d, 5, r);
+    let g = new RoundedBoxGeometry(w, h, d, 8, r);
     if (!keepUv) {
         g.deleteAttribute("uv");
         g.deleteAttribute("normal");
@@ -97,6 +112,7 @@ export class Room {
         this.buildMonstera();
         this.buildPouf();
         this.buildClock();
+        this.buildFigurines();
         this.buildDust();
     }
 
@@ -478,7 +494,7 @@ export class Room {
         const C = this.mat.chrome;
         const tube = (a, b) => {
             const len = a.distanceTo(b);
-            const m = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, len, 12), C), true, false);
+            const m = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, len, 24), C), true, false);
             m.position.addVectors(a, b).multiplyScalar(0.5);
             m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
             g.add(m);
@@ -512,13 +528,13 @@ export class Room {
         top.position.y = 1.62;
         top.renderOrder = 2;
         g.add(top);
-        const rim = shadowed(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.045, 10, 64), this.mat.chrome), true, false);
+        const rim = shadowed(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.045, 16, 96), this.mat.chrome), true, false);
         rim.rotation.x = Math.PI / 2;
         rim.position.y = 1.55;
         g.add(rim);
         for (let k = 0; k < 4; k++) {
             const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
-            const leg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.55, 12), this.mat.chrome), true, false);
+            const leg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.55, 24), this.mat.chrome), true, false);
             leg.position.set(Math.cos(a) * 1.1, 0.78, Math.sin(a) * 1.1);
             g.add(leg);
         }
@@ -528,7 +544,7 @@ export class Room {
         const vaseMat = new THREE.MeshPhysicalMaterial({
             map: createCheckerTexture({ cells: 8, repeat: [3, 2] }), roughness: 0.2, clearcoat: 1,
         });
-        const vase = shadowed(new THREE.Mesh(new THREE.LatheGeometry(prof, 40), vaseMat));
+        const vase = shadowed(new THREE.Mesh(smoothLathe(prof, 72), vaseMat));
         vase.position.set(0.3, 1.66, -0.2);
         g.add(vase);
         // Due steli secchi.
@@ -536,11 +552,11 @@ export class Room {
             const curve = new THREE.QuadraticBezierCurve3(
                 new THREE.Vector3(0, 0, 0), new THREE.Vector3(tilt * 0.4, h * 0.6, 0), new THREE.Vector3(tilt * 1.4, h, 0.1),
             );
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.015, 5), new THREE.MeshStandardMaterial({ color: "#c79a5b", roughness: 0.8 }));
+            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.015, 8), new THREE.MeshStandardMaterial({ color: "#c79a5b", roughness: 0.8 }));
             stem.position.set(0.3 + dx, 2.9, -0.2);
             stem.castShadow = true;
             g.add(stem);
-            const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), new THREE.MeshStandardMaterial({ color: "#e8c98f", roughness: 0.9 }));
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 16), new THREE.MeshStandardMaterial({ color: "#e8c98f", roughness: 0.9 }));
             head.scale.set(0.8, 1.4, 0.8);
             head.position.set(0.3 + dx + tilt * 1.4, 2.9 + h, -0.1);
             g.add(head);
@@ -564,8 +580,8 @@ export class Room {
         capMat.userData.emOn = 1.1;
         const stem = [[0, 0], [0.42, 0], [0.44, 0.06], [0.3, 0.14], [0.13, 0.32], [0.1, 0.7], [0.1, 1.0], [0, 1.0]];
         const cap = [[0, 1.0], [0.25, 0.98], [0.62, 0.92], [0.68, 1.0], [0.62, 1.24], [0.42, 1.42], [0, 1.5]];
-        const s = shadowed(new THREE.Mesh(new THREE.LatheGeometry(stem.map(([a, b]) => new THREE.Vector2(a, b)), 40), mat));
-        const c = shadowed(new THREE.Mesh(new THREE.LatheGeometry(cap.map(([a, b]) => new THREE.Vector2(a, b)), 48), capMat));
+        const s = shadowed(new THREE.Mesh(smoothLathe(stem, 72), mat));
+        const c = shadowed(new THREE.Mesh(smoothLathe(cap, 72), capMat));
         g.add(s, c);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
             map: this.glowTex, color, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -592,9 +608,9 @@ export class Room {
     buildSpringTable() {
         const g = new THREE.Group();
         const R = this.mat.red;
-        const top = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 48), R));
+        const top = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 72), R));
         top.position.y = 2.05;
-        const base = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.8, 0.1, 48), R));
+        const base = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.8, 0.1, 72), R));
         base.position.y = 0.05;
         g.add(top, base);
         const turns = 6;
@@ -605,7 +621,7 @@ export class Room {
             const r = 0.5 - Math.sin(t * Math.PI) * 0.12;
             pts.push(new THREE.Vector3(Math.cos(a) * r, 0.1 + t * 1.9, Math.sin(a) * r));
         }
-        const coil = shadowed(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, 0.055, 8), R));
+        const coil = shadowed(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, 0.055, 12), R));
         g.add(coil);
         g.position.set(-6.6, F, -5.4);
         this.group.add(g);
@@ -623,12 +639,12 @@ export class Room {
         const D = 1.4;
         const S = this.mat.steel;
         for (const [x, z] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]]) {
-            const post = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.09, 3.9, 0.09), S));
+            const post = shadowed(new THREE.Mesh(rbox(0.09, 3.9, 0.09, 0.03), S));
             post.position.set(x, 1.95, z);
             g.add(post);
         }
         for (const y of [0.35, 2.0, 3.85]) {
-            const shelf = shadowed(new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.07, D + 0.1), S));
+            const shelf = shadowed(new THREE.Mesh(rbox(W + 0.12, 0.07, D + 0.1, 0.03), S));
             shelf.position.y = y;
             g.add(shelf);
         }
@@ -639,7 +655,7 @@ export class Room {
         while (x < W / 2 - 0.4) {
             const t = 0.04 + rand() * 0.04;
             const m = new THREE.Mesh(
-                new THREE.BoxGeometry(t, 1.24, 1.24),
+                rbox(t, 1.24, 1.24, 0.015, 2),
                 new THREE.MeshStandardMaterial({ color: sleeves[Math.floor(rand() * sleeves.length)], roughness: 0.7 }),
             );
             m.position.set(x, 0.39 + 0.62, 0);
@@ -652,7 +668,7 @@ export class Room {
         // Ripiano centrale: pila di dischi e una copertina esposta.
         for (let k = 0; k < 6; k++) {
             const m = new THREE.Mesh(
-                new THREE.BoxGeometry(1.24, 0.05, 1.24),
+                rbox(1.24, 0.05, 1.24, 0.02, 2),
                 new THREE.MeshStandardMaterial({ color: sleeves[(k * 4) % sleeves.length], roughness: 0.7 }),
             );
             m.position.set(-1.4, 2.06 + k * 0.05, 0);
@@ -660,17 +676,17 @@ export class Room {
             m.castShadow = true;
             g.add(m);
         }
-        const cover = new THREE.Mesh(new THREE.BoxGeometry(1.24, 1.24, 0.04), new THREE.MeshStandardMaterial({ map: createPosterTexture(0), roughness: 0.7 }));
+        const cover = new THREE.Mesh(rbox(1.24, 1.24, 0.04, 0.02, 2), new THREE.MeshStandardMaterial({ map: createPosterTexture(0), roughness: 0.7 }));
         cover.position.set(1.1, 2.66, -0.35);
         cover.rotation.x = -0.12;
         cover.castShadow = true;
         g.add(cover);
         // Giradischi.
-        const plinth = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.3, 1.4, 3, 0.05), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.4 })));
+        const plinth = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.3, 1.4, 6, 0.08), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.4 })));
         plinth.position.set(-0.9, 4.04, 0);
-        const platter = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 48), this.mat.steel));
+        const platter = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 72), this.mat.steel));
         platter.position.set(-1.05, 4.22, 0);
-        const record = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 48), [
+        const record = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 72), [
             new THREE.MeshStandardMaterial({ color: "#0c0c0e", roughness: 0.3 }),
             new THREE.MeshStandardMaterial({ map: createRecordLabel("#ff7a1a"), roughness: 0.35 }),
             new THREE.MeshStandardMaterial({ color: "#0c0c0e" }),
@@ -680,10 +696,10 @@ export class Room {
         // Braccio del giradischi con perno: si sposta sul disco quando suona.
         const armPivot = new THREE.Group();
         armPivot.position.set(-0.2, 4.34, -0.45);
-        const arm = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 8), this.mat.chrome));
+        const arm = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 16), this.mat.chrome));
         arm.rotation.set(Math.PI / 2, 0, 0);
         arm.position.set(0, 0, 0.45);
-        const head = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.14), this.mat.frame));
+        const head = shadowed(new THREE.Mesh(rbox(0.08, 0.05, 0.14, 0.02), this.mat.frame));
         head.position.set(0, -0.02, 0.9);
         armPivot.add(arm, head);
         armPivot.rotation.y = 0.35;
@@ -693,7 +709,7 @@ export class Room {
         g.add(turntable);
         this.clickable(turntable, "record");
         // Vaso di pothos con rami ricadenti.
-        const pot = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.6, 32), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.55 })));
+        const pot = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.6, 56), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.55 })));
         pot.position.set(1.6, 4.18, 0.05);
         g.add(pot);
         g.position.set(6.4, F, WALL_Z + 0.85);
@@ -729,7 +745,7 @@ export class Room {
         let n = 0;
         const rand = this.rand;
         vines.forEach((curve, vi) => {
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.025, 5), stemMat);
+            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.025, 8), stemMat);
             stem.castShadow = true;
             this.group.add(stem);
             for (let k = 0; k < perVine; k++) {
@@ -759,14 +775,14 @@ export class Room {
     // --- Lampada ad arco cromata -----------------------------------------------
     buildArcLamp() {
         const g = new THREE.Group();
-        const base = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.5, 0.75, 3, 0.06), new THREE.MeshPhysicalMaterial({ color: "#f4f1ec", roughness: 0.22, clearcoat: 1 })));
+        const base = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.5, 0.75, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: "#f4f1ec", roughness: 0.22, clearcoat: 1 })));
         base.position.set(0, 0.25, 0);
         g.add(base);
         const pts = [[0, 0.5, 0], [0.05, 3, 0.05], [0.4, 6.2, 0.4], [1.7, 8.2, 1.2], [3.4, 8.3, 2.1], [4.5, 7.4, 2.6], [4.8, 6.9, 2.7]];
         const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-        const arc = shadowed(new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.06, 10), this.mat.chrome));
+        const arc = shadowed(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.06, 16), this.mat.chrome));
         g.add(arc);
-        const shade = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.85, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2.1), this.mat.chrome));
+        const shade = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.85, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2.1), this.mat.chrome));
         shade.material = this.mat.chrome.clone();
         shade.material.side = THREE.DoubleSide;
         shade.position.set(4.8, 6.75, 2.7);
@@ -774,7 +790,7 @@ export class Room {
         const bulbMat = new THREE.MeshStandardMaterial({ color: "#000000", emissive: "#ffd9a8" });
         bulbMat.userData.emOff = 0.3;
         bulbMat.userData.emOn = 3;
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 12), bulbMat);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 20), bulbMat);
         bulb.position.set(4.8, 6.72, 2.7);
         g.add(bulb);
         const l = new THREE.PointLight(0xffd6a0, 0, 12, 2);
@@ -801,11 +817,11 @@ export class Room {
         const paper = new THREE.MeshStandardMaterial({
             color: "#fff8ee", roughness: 0.9, emissive: "#ffd9a6", emissiveIntensity: 1.1, side: THREE.DoubleSide,
         });
-        const lantern = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), paper);
+        const lantern = new THREE.Mesh(new THREE.LatheGeometry(pts, 72), paper);
         lantern.position.set(2.6, F + 7.2, -3.6);
         lantern.castShadow = true;
         this.group.add(lantern);
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, CEIL - (F + 8.2), 6), this.mat.frame);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, CEIL - (F + 8.2), 10), this.mat.frame);
         cord.position.set(2.6, (CEIL + F + 8.2) / 2, -3.6);
         this.group.add(cord);
         paper.userData.emOff = 0.2;
@@ -837,7 +853,7 @@ export class Room {
         const frameShape = outline(1);
         frameShape.holes.push(outline(0.8));
         const frame = new THREE.Mesh(
-            new THREE.ExtrudeGeometry(frameShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3, curveSegments: 4 }),
+            new THREE.ExtrudeGeometry(frameShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 8, curveSegments: 4 }),
             new THREE.MeshPhysicalMaterial({ color: "#3d6ff0", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
         );
         const glass = new THREE.Mesh(new THREE.ShapeGeometry(outline(0.82)), new THREE.MeshStandardMaterial({ color: "#dfe6ee", metalness: 1, roughness: 0.03 }));
@@ -854,7 +870,7 @@ export class Room {
         [[-3.9, 0], [-0.4, 1]].forEach(([x, kind]) => {
             const w = 2.4;
             const h = 3.2;
-            const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.08), this.mat.frame), true, true);
+            const frame = shadowed(new THREE.Mesh(rbox(w + 0.16, h + 0.16, 0.08, 0.035), this.mat.frame), true, true);
             frame.position.set(x, F + 6.0, WALL_Z + 0.05);
             const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: createPosterTexture(kind), roughness: 0.55 }));
             art.position.set(x, F + 6.0, WALL_Z + 0.1);
@@ -868,7 +884,7 @@ export class Room {
         const g = new THREE.Group();
         const potProfile = [[0, 0], [0.75, 0], [0.9, 0.2], [0.95, 1.5], [0.88, 1.55], [0.8, 1.45], [0, 1.45]];
         const pot = shadowed(new THREE.Mesh(
-            new THREE.LatheGeometry(potProfile.map(([x, y]) => new THREE.Vector2(x, y)), 40),
+            smoothLathe(potProfile, 72),
             new THREE.MeshStandardMaterial({ color: "#c8653c", roughness: 0.85 }),
         ));
         g.add(pot);
@@ -895,7 +911,7 @@ export class Room {
             const curve = new THREE.QuadraticBezierCurve3(
                 new THREE.Vector3(0, 1.3, 0), new THREE.Vector3(end.x * 0.3, h * 0.75, end.z * 0.3), end,
             );
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.035, 6), stemMat);
+            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.035, 10), stemMat);
             stem.castShadow = true;
             g.add(stem);
             const leaf = shadowed(new THREE.Mesh(leafGeo, leafMat));
@@ -911,16 +927,100 @@ export class Room {
         this.groundShadow(-10.1, -6.4, 2.4, 2.4, 0, 0.7);
     }
 
+    // --- Pupazzetti in vinile (personaggi originali) sul tavolino di vetro --------------
+    buildFigurines() {
+        const gloss = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+        const ink = new THREE.MeshBasicMaterial({ color: "#1a181c" });
+        const ball = (r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), mat);
+            m.position.set(x, y, z);
+            m.scale.set(sx, sy, sz);
+            m.castShadow = true;
+            return m;
+        };
+        const eyes = (g, y, z, gap, r = 0.022) => {
+            for (const s of [-1, 1]) g.add(ball(r, ink, s * gap, y, z));
+        };
+        const makers = {
+            // Gnocco: fagiolo color panna con il berretto blu e il pompon.
+            gnocco: () => {
+                const g = new THREE.Group();
+                g.add(ball(0.17, gloss("#f6ead8"), 0, 0.2, 0, 1, 1.15, 0.95));
+                const hat = new THREE.Mesh(new THREE.SphereGeometry(0.155, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), gloss("#2448d0"));
+                hat.position.y = 0.3;
+                hat.scale.set(1.02, 0.75, 1.02);
+                const brim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 12, 40), gloss("#ffc21f"));
+                brim.rotation.x = Math.PI / 2;
+                brim.position.y = 0.3;
+                g.add(hat, brim, ball(0.04, gloss("#ff7a1a"), 0, 0.43, 0));
+                eyes(g, 0.24, 0.155, 0.055);
+                g.add(ball(0.03, gloss("#ff8db7"), 0.1, 0.18, 0.13, 1, 0.6, 0.4), ball(0.03, gloss("#ff8db7"), -0.1, 0.18, 0.13, 1, 0.6, 0.4));
+                return g;
+            },
+            // Rocco: uccellino giallo a pera, becco arancio e ciuffo.
+            rocco: () => {
+                const g = new THREE.Group();
+                g.add(ball(0.15, gloss("#ffc21f"), 0, 0.16, 0, 1, 1.1, 1));
+                g.add(ball(0.11, gloss("#ffc21f"), 0, 0.34, 0.01));
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 20), gloss("#ff7a1a"));
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.33, 0.13);
+                g.add(beak);
+                for (const s of [-1, 0, 1]) g.add(ball(0.022, gloss("#e8432e"), s * 0.03, 0.46, -0.01, 1, 1.8, 1));
+                for (const s of [-1, 1]) g.add(ball(0.06, gloss("#f0a81a"), s * 0.15, 0.16, 0, 0.5, 1, 1));
+                eyes(g, 0.37, 0.095, 0.045, 0.018);
+                return g;
+            },
+            // Lino: omino-fungo con il cappello rosso a pois.
+            lino: () => {
+                const g = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.14, 8, 24), gloss("#f7f1e6"));
+                body.position.y = 0.16;
+                body.castShadow = true;
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), gloss("#d5241c"));
+                cap.position.y = 0.3;
+                cap.scale.set(1, 0.7, 1);
+                cap.castShadow = true;
+                g.add(body, cap);
+                [[0, 0.41, 0.03], [0.1, 0.36, 0.08], [-0.1, 0.36, 0.07], [0.05, 0.37, -0.1], [-0.08, 0.37, -0.08]].forEach(([x, y, z]) =>
+                    g.add(ball(0.025, gloss("#ffffff"), x, y, z, 1, 0.5, 1)));
+                eyes(g, 0.2, 0.085, 0.035, 0.016);
+                return g;
+            },
+        };
+        // Sul piano del tavolino di vetro (centro 4.6, -4.9), accanto al vaso.
+        const spots = [["gnocco", -0.75, 0.35, 0.5], ["rocco", -0.25, 0.75, -0.2], ["lino", 0.45, 0.65, -0.6]];
+        this.figures = spots.map(([name, dx, dz, rot], i) => {
+            const g = makers[name]();
+            g.position.set(4.6 + dx, F + 1.655, -4.9 + dz);
+            g.rotation.y = rot;
+            this.group.add(g);
+            this.clickable(g, "figure");
+            g.traverse((o) => {
+                o.userData.figure = i;
+            });
+            return { g, name: name[0].toUpperCase() + name.slice(1), wobble: 0, rot };
+        });
+    }
+
+    /** Un pupazzetto toccato: dondola e saltella. Restituisce il suo nome. */
+    pokeFigure(i) {
+        const f = this.figures[i];
+        if (!f) return "";
+        f.wobble = 1;
+        return f.name;
+    }
+
     // --- Orologio da parete anni '70: segna l'ora del gioco ---------------------------
     buildClock() {
         const g = new THREE.Group();
         const R = 0.95;
         const rim = shadowed(new THREE.Mesh(
-            new THREE.CylinderGeometry(R, R, 0.2, 64),
+            new THREE.CylinderGeometry(R, R, 0.2, 96),
             new THREE.MeshPhysicalMaterial({ color: "#ff7a1a", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
         ), true, false);
         rim.rotation.x = Math.PI / 2;
-        const face = new THREE.Mesh(new THREE.CircleGeometry(R * 0.84, 64), new THREE.MeshStandardMaterial({ color: "#f7f1e6", roughness: 0.6 }));
+        const face = new THREE.Mesh(new THREE.CircleGeometry(R * 0.84, 96), new THREE.MeshStandardMaterial({ color: "#f7f1e6", roughness: 0.6 }));
         face.position.z = 0.102;
         face.receiveShadow = true;
         g.add(rim, face);
@@ -929,7 +1029,7 @@ export class Room {
         const blue = new THREE.MeshStandardMaterial({ color: "#2448d0", roughness: 0.4 });
         for (let i = 0; i < 12; i++) {
             const major = i % 3 === 0;
-            const tick = new THREE.Mesh(new THREE.BoxGeometry(major ? 0.08 : 0.04, major ? 0.2 : 0.11, 0.02), major ? blue : dark);
+            const tick = new THREE.Mesh(rbox(major ? 0.08 : 0.04, major ? 0.2 : 0.11, 0.02, 0.012, 2), major ? blue : dark);
             const a = (i / 12) * Math.PI * 2;
             tick.position.set(Math.sin(a) * R * 0.68, Math.cos(a) * R * 0.68, 0.11);
             tick.rotation.z = -a;
@@ -946,7 +1046,7 @@ export class Room {
         g.add(date);
         // Lancette (perno al centro) e bottone rosso.
         const hand = (w, len, z) => {
-            const geo = new THREE.BoxGeometry(w, len, 0.025);
+            const geo = rbox(w, len, 0.025, 0.012, 2);
             geo.translate(0, len / 2 - 0.06, 0);
             const m = shadowed(new THREE.Mesh(geo, dark), true, false);
             m.position.z = z;
@@ -955,14 +1055,21 @@ export class Room {
         };
         const hour = hand(0.075, 0.48, 0.125);
         const minute = hand(0.05, 0.7, 0.145);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 20), this.mat.red);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 32), this.mat.red);
         cap.rotation.x = Math.PI / 2;
         cap.position.z = 0.165;
         g.add(cap);
         g.position.set(2.9, F + 5.4, WALL_Z + 0.1);
         this.group.add(g);
-        this.clock = { hour, minute, dateTex, ctx: c.getContext("2d"), day: -1 };
+        this.clock = { hour, minute, dateTex, ctx: c.getContext("2d"), label: "", realUntil: 0, real: "" };
         this.clickable(g, "clock");
+    }
+
+    /** Tocco sull'orologio: la finestrella mostra la data di oggi ("22 DIC") per qualche secondo. */
+    showRealDate(date = new Date()) {
+        const months = ["GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"];
+        this.clock.real = `${date.getDate()} ${months[date.getMonth()]}`;
+        this.clock.realUntil = performance.now() + 6000;
     }
 
     /** Muove le lancette sull'ora del gioco e aggiorna il giorno nella finestrella. */
@@ -970,16 +1077,19 @@ export class Room {
         const k = this.clock;
         k.hour.rotation.z = -((hour % 12) / 12) * Math.PI * 2;
         k.minute.rotation.z = -(hour % 1) * Math.PI * 2;
-        if (day !== k.day) {
-            k.day = day;
+        // Di solito la finestrella mostra il giorno del gioco; dopo un tocco, per qualche secondo, la data vera.
+        const real = performance.now() < k.realUntil;
+        const label = real ? k.real : String(day);
+        if (label !== k.label) {
+            k.label = label;
             const ctx = k.ctx;
             ctx.fillStyle = "#1a181c";
             ctx.fillRect(0, 0, 128, 80);
             ctx.fillStyle = "#ffcf6b";
-            ctx.font = "800 56px Figtree, system-ui, sans-serif";
+            ctx.font = real ? "800 34px Figtree, system-ui, sans-serif" : "800 56px Figtree, system-ui, sans-serif";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.fillText(String(day), 64, 43);
+            ctx.fillText(label, 64, 43);
             k.dateTex.needsUpdate = true;
         }
     }
@@ -989,8 +1099,8 @@ export class Room {
         const pts = [];
         const R = 1.15;
         const H = 1.25;
-        for (let i = 0; i <= 24; i++) {
-            const t = i / 24;
+        for (let i = 0; i <= 40; i++) {
+            const t = i / 40;
             // Superellisse: fianchi dritti, bordi molto arrotondati.
             const a = -Math.PI / 2 + t * Math.PI;
             const c = Math.cos(a);
@@ -1001,7 +1111,7 @@ export class Room {
             color: "#f1ebe0", roughness: 0.95, sheen: 1, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.8,
             normalMap: createBoucleNormal(), normalScale: new THREE.Vector2(1.2, 1.2),
         });
-        const pouf = shadowed(new THREE.Mesh(new THREE.LatheGeometry(pts, 48), mat));
+        const pouf = shadowed(new THREE.Mesh(new THREE.LatheGeometry(pts, 72), mat));
         // Sul bordo del tappeto, in vista: Axl ci salta sopra.
         const px = -3.3;
         const pz = -1.2;
@@ -1052,6 +1162,14 @@ export class Room {
         this.record.rotation.y -= dt * this.spin;
         this.armAngle += ((this.music ? -0.28 : 0.35) - this.armAngle) * Math.min(1, dt * 3);
         this.tonearm.rotation.y = this.armAngle;
+        // Pupazzetti toccati: dondolano e saltellano, poi si fermano.
+        for (const f of this.figures) {
+            if (f.wobble <= 0.001) continue;
+            f.wobble *= Math.exp(-dt * 2.5);
+            f.g.rotation.z = Math.sin(time * 18) * 0.25 * f.wobble;
+            f.g.rotation.y = f.rot + Math.sin(time * 9) * 0.3 * f.wobble;
+            f.g.position.y = F + 1.655 + Math.abs(Math.sin(time * 12)) * 0.08 * f.wobble;
+        }
         // Il pouf si schiaccia quando Axl ci salta sopra.
         const p = this.pouf;
         p.squash *= Math.exp(-dt * 6);

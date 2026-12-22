@@ -14,9 +14,11 @@ Un piccolo tamagotchi nel browser: Axl, un axolotl 3D in stile cartone, vive in 
 | `style.css` | Stile dell'interfaccia (vetro color caffè, toni caldi), responsive |
 | `js/main.js` | Renderer, camera, input e zone delle carezze, comportamento di Axl (compiti: mangiare, palla, pouf, passeggiata, ballo, sonno), cibo, palla, bolle, orologio di gioco, ciclo principale |
 | `js/character.js` | **Misure e colori di Axl** in un solo oggetto (`AXOLOTL`) e varianti di colore (`MORPHS`), dalla scheda `AXOLOTL_CHARACTER.md` |
-| `js/axolotl.js` | Modello procedurale di Axl, rig (anche, petto, collo, IK a due ossa per le braccia), pose, gesti, facce degli umori |
-| `js/toys.js` | Cibi (verme, gamberetto, crocchette, fragola) e palla da spiaggia |
+| `js/organic.js` | **Pelle unica di Axl**: fusione morbida dei volumi e trasformazione in una sola superficie |
+| `js/axolotl.js` | Modello procedurale di Axl, rig (17 ossa, IK a due ossa per le braccia), volumi invisibili per carezze e clic, pose, gesti, facce degli umori |
+| `js/toys.js` | Cibi (verme, gamberetto, pesciolino, crocchette, fragola, mirtilli; ingranditi di 1,6×) e palla da spiaggia |
 | `js/cursors.js` | Cursori a manina (SVG generati): mano che indica o mano aperta, con un distintivo per l'azione |
+| `js/icons.js` | Icone a colori dei cibi per il selettore e il dock |
 | `js/songs.js` | I dischi del giradischi: brani di pubblico dominio scritti nota per nota, più un brano originale |
 | `js/room.js` | La stanza: arredi, luci, finestra, lampade, ciclo giorno/notte, oggetti cliccabili (lampade, giradischi, pouf, orologio da parete). Espone `floorAt`, `bounds`, `setHour`, `setClock`, `update`, `contactShadow`, `interactive`, `toggleLamp`, `toggleLights`, `setMusic`, `pouf` |
 | `js/room-textures.js` | Texture procedurali della stanza: parquet, tappeto shaggy, bouclé, velluto, scacchi, poster, foglie, dischi |
@@ -31,12 +33,12 @@ Un piccolo tamagotchi nel browser: Axl, un axolotl 3D in stile cartone, vive in 
 Axl (fino al 22 dicembre si chiamava Mochi) è un axolotl (*Ambystoma mexicanum*) disegnato come un personaggio da cartone. Segue la scheda **`AXOLOTL_CHARACTER.md`**: misure, colori e gesti vengono da lì e vivono in `js/character.js`.
 
 **Aspetto**
-- Testone a superellissoide (1 × 0.68 × 0.74, più largo che alto), muso pieno e mai a punta, corpo a pera senza collo, arti piccoli a tubo morbido con 4 dita tonde.
-- Occhi molto distanti, quasi tutto iride blu-viola con due riflessi uguali; si chiudono ad arco (∩ felice, ∪ nel sonno).
+- Testa, collo, spalle, zampe e coda sono **una sola pelle continua**. Testone più largo che alto, guance piene, muso tondo, collo corto. Sta su due zampe con la base della coda come terzo appoggio. 4 dita affusolate alle mani, 5 ai piedi.
+- Occhi molto distanti con pupilla, iride viola, anello palpebrale e due riflessi uguali; si chiudono ad arco (∩ felice, ∪ nel sonno).
 - Bocca a onda proiettata sul muso: sorride a riposo, si rovescia nel broncio, aperta è un fagiolo scuro con la lingua tonda.
-- Tre branchie per lato a piuma (stelo e 12 filamenti), coda a S con una pinna a nastro che nasce a metà schiena e finisce a pala.
-- Pelle opaca con sfumature crema → rosa alle estremità e bordo luminoso lilla. Niente texture, contorni, denti o pattern.
-- Scala nella stanza: 1 unità del personaggio = 2,1 unità della stanza (Axl è alto circa 85 cm: molto più grande di prima).
+- Tre branchie per lato a piuma (stelo ad arco e 44 filamenti sottili, 24 in qualità bassa), coda a S avvolta da una pinna a raggi che nasce sulla schiena.
+- Pelle umida con sfumature crema → rosa alle estremità, luce diffusa nelle ombre e bordo luminoso lilla. Niente texture, contorni, denti o pattern.
+- Scala nella stanza: 1 unità del personaggio = 1,8 unità della stanza (Axl è alto circa 71 cm).
 - Colori (pannello **Aspetto**): leucistico, selvatico, dorato albino, rame, melanico, GFP fluorescente.
 
 **Pose e gesti**
@@ -62,7 +64,7 @@ Axl (fino al 22 dicembre si chiamava Mochi) è un axolotl (*Ambystoma mexicanum*
 
 Stati positivi: Al settimo cielo, Felice, Sazio, Tranquillo. Emozioni passeggere: Contentissimo, Giocherellone, Imbarazzato, Buongiorno!, Si scatena (balla), Bleah!, Che sollievo.
 
-**Cibo** (scelta nel dock, tasti 1–4): verme, gamberetto, crocchetta (riempie ma annoia), fragola (dolcetto, calma la rabbia). Ogni partita Axl ha un **cibo preferito** (salta di gioia) e uno **sgradito** (lo mangia ma si arrabbia): si scoprono provando e vengono segnati nella scelta. Il cibo cade dall'alto, Axl ci va, lo raccoglie e lo mangia in tre morsi; da sazio lo rifiuta.
+**Cibo** (scelta nel dock, tasti 1–6): verme, gamberetto, pesciolino, crocchetta (riempie ma annoia), fragola e mirtilli (dolcetti, calmano la rabbia). Il selettore mostra per ogni cibo un'icona a colori, due barrette (quanto sazia e quanto rallegra) e la descrizione al passaggio del mouse. Il cibo è grande (1,6×) e tra le mani di Axl si rimpicciolisce un po' per non coprirgli il muso. Ogni partita Axl ha un **cibo preferito** (salta di gioia) e uno **sgradito** (lo mangia ma si arrabbia): si scoprono provando e vengono segnati nella scelta. Il cibo cade dall'alto, Axl ci va, lo raccoglie e lo mangia in tre morsi; da sazio lo rifiuta.
 
 **Carezze** (trascinare su Axl) con zone diverse: testa = la adora (mani sulle guance), corpo = gli piace, pancia = pernacchia, coda = non gli piace. Tocco breve = saluto o saltello.
 
@@ -74,7 +76,8 @@ Stati positivi: Al settimo cielo, Felice, Sazio, Tranquillo. Emozioni passeggere
 - **Giradischi**: toccalo per cambiare disco (il pulsante **Disco** lo accende e lo spegne). Il disco gira con l'etichetta del suo colore, il braccio si appoggia, parte un avviso con titolo e autore, Axl balla a tratti. A fine brano passa da solo al disco successivo. La musica calma la rabbia e cura la noia.
   - Dischi, tutti liberi da copyright: *Soggiorno Soul* (brano originale generativo), *The Entertainer* (Scott Joplin, 1902), *Inno alla gioia* (Beethoven, 1824), *Per Elisa* (Beethoven, 1810 circa), *Gymnopédie n. 1* (Erik Satie, 1888). Le composizioni sono di pubblico dominio e le suona il sintetizzatore del gioco: non ci sono registrazioni né file audio.
 - **Lampade**: ogni lampada (le tre a fungo, quella ad arco, la lanterna) si accende e si spegne per conto suo quando la tocchi; il pulsante **Luci** le comanda tutte insieme. La sera, quando sono tutte spente, Axl va a nanna; accenderne una mentre dorme lo sveglia arrabbiato.
-- **Orologio da parete**: toccalo per leggere giorno e ora.
+- **Orologio da parete**: toccalo per vedere la data vera di oggi (anche nella finestrella, per qualche secondo).
+- **Pupazzetti**: tre personaggi originali in vinile sul tavolino di vetro (Gnocco, Rocco, Lino); toccandoli dondolano e Axl si incuriosisce.
 - **Bolle dorate**: ogni tanto ne sale una, si scoppia toccandola.
 
 **Progressione**: esperienza e livelli; 12 traguardi (primo pasto, buona forchetta, buongustaio, coccolone, acchiappabolle, calciatore, trampolino, ballerino, sogni d'oro, stilista, cresce in fretta, pancia sensibile).
@@ -110,7 +113,10 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 
 ## Requisiti di base
 
-- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–4 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio).
+- In alto a destra, sopra sazietà e felicità, c'è la data d'inizio della partita ("Insieme dal …").
+- La camera segue un po' Axl: si sposta di lato e avanti/indietro con lui, con un leggero ritardo.
+- Il titolo della scheda del browser è **Axl & Me**.
+- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio).
 - Rispetta la riduzione delle animazioni del sistema.
 - Qualità adattiva: meno dettagli su telefono, risoluzione ridotta se i fotogrammi calano.
 
@@ -153,6 +159,17 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 4. **Dischi liberi da copyright** sul giradischi (pubblico dominio + un brano originale), con cambio disco e avviso del titolo.
 5. **Orologio fisico sulla parete** al posto di quello nell'HUD.
 6. **Lampade indipendenti**: ognuna si accende e si spegne per conto suo.
+
+**22 dicembre 2026, Axl organico**
+1. **Corpo in una pelle unica** secondo la nuova versione di `AXOLOTL_CHARACTER.md` (reference 1, 2 e 8), più piccolo del 14%.
+2. **Branchie, occhi, mani e pinna rifatti**; pose, gesti e umori restano quelli di prima.
+3. Da sistemare: in finestre strette la palla può fermarsi dove Axl non arriva, e lui resta a rincorrerla (succedeva anche prima).
+
+**22 dicembre 2026, quarta parte**
+1. **Bordi più morbidi**: più segmenti e profili addolciti (spline) per lampade, vasi, tubi, sfere, cilindri; scatole con gli spigoli smussati; cibi e palla più rotondi.
+2. **Cibo (FIXES punto 2) migliorato**: cibo più grande, due cibi nuovi (pesciolino, mirtilli), selettore con icone a colori e barrette.
+3. **Pupazzetti originali** sul tavolino (al posto di personaggi di serie esistenti, che hanno i diritti).
+4. **Camera che segue Axl**, **data vera sull'orologio** al tocco, **data d'inizio** nell'HUD, titolo **Axl & Me**.
 
 ## Prossimi passi
 
