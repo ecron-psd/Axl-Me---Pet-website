@@ -1,353 +1,191 @@
-# Axl: scheda personaggio per three.js (v2, organica)
+# Axl: scheda del personaggio (three.js)
 
-Il corpo descritto qui è realizzato in `js/axolotl.js`, `js/organic.js` e `js/character.js`. Le parti segnate **[provato]** sono state verificate; quelle segnate **[da provare]** sono proposte.
+Come è fatto Axl, come si muove e dove si trova ogni cosa nel codice. Misure e colori vivono in `js/character.js`: se un numero cambia, si cambia lì e poi qui.
 
-## 1. Idea in una frase
+## 1. In breve
 
-Un piccolo axolotl color crema che sta in piedi su due zampe, con testone largo, branchie a piuma e coda lunga. Il corpo è **una sola pelle continua**: testa, collo, spalle, zampe e coda si fondono come argilla morbida.
+Un piccolo axolotl color crema che sta in piedi su due zampe. Testone largo, sei branchie a piuma, pancino tondo, coda lunga che sale a S dietro la schiena.
 
-**Carattere:** curioso, gentile, un po' goffo. Reagisce in ritardo di un attimo, poi con tutto il corpo.
+**Carattere:** curioso, gentile, un po' goffo. Reagisce con un attimo di ritardo, poi con tutto il corpo.
 
-**Due regole**
-1. **Organico:** nessun volume deve sembrare appoggiato o infilato in un altro.
-2. **Pulito:** un dettaglio resta solo se aiuta la silhouette, l'espressione o la sensazione di pelle viva.
-
-## 2. Reference
-
-Cartella `referece web - Copia/Axolotl`. Il corpo segue solo le prime tre.
-
-| File | Prendere | Non prendere |
-|---|---|---|
-| `Axl (1)` drago sinuoso | Corpo che scorre in un'unica curva, faccia calma e larga, passaggi rosa-lilla nelle ombre, pinna di coda con raggi | Occhi multipli, denti, squame, colori cupi |
-| `Axl (2)` studi dipinti | **Riferimento principale.** Pelle crema, guance rosate, occhi blu-viola con bordo, collo morbido, branchie a piuma, dita sottili, pinna ampia attorno alla coda | Tratto a matita, costole |
-| `Axl (8)` abissale | Branchie ad arco con filamenti sottili e punte più sature, bordo luminoso, raggi visibili nella pinna, lunga coda a S | Scheletro, denti, artigli, blu elettrico |
-| `Axl (9)` mago | **Solo abiti** (sezione 9) | Volumi, colori e posa del corpo |
-
-Sono opere di altri autori: servono come direzione, non vanno ricalcate né pubblicate nel sito.
-
-## 3. Cosa è cambiato rispetto al primo modello
-
-| Problema nel primo modello | Causa | Soluzione |
-|---|---|---|
-| Sembra un pupazzo assemblato | Testa, corpo, arti e coda sono mesh separate che si compenetrano | Pelle unica da unione morbida di volumi **[provato]** |
-| Testa squadrata | Esponente 2.4, sopra e sotto simmetrici | Esponente 2.15, cranio più basso, guance larghe, muso sporgente **[provato]** |
-| Branchie simili a corallo | 12 capsule spesse per branchia | 44 filamenti sottili e curvi **[provato]** |
-| Occhi quasi neri | Iride senza pupilla distinta né bordo | Pupilla, iride a fibre, anello palpebrale **[provato]** |
-| Pelle grigia nella prova isolata | ACES desatura i pastelli, ombre senza luce diffusa | Tone mapping neutro e luce diffusa nel terminatore **[provato]** |
-| Pinna che spunta di scatto | Alta solo sopra la coda, attacco con uno spigolo | Nasce dalla schiena e avvolge la coda, con raggi **[provato]** |
-| Mani a salsicciotto | Dita corte e tutte uguali | Dita lunghe, affusolate, con polpastrello **[provato]** |
-
-## 4. Convenzioni e scala
-
-- **Unità:** 1 = larghezza di base della testa. Y in alto, il personaggio guarda verso +Z, origine a terra tra i piedi.
-- **Lati:** le coordinate con `±x` si specchiano.
-- **Scala nella stanza: 1.8** (prima 2.1, circa il 14% in meno). Axl è alto circa 71 cm invece di 84. **[provato]**
-- Alla scala sono legati anche l'ombra di contatto (`2.0 × 2.6`) e il raggio di collisione con la palla (`0.56`).
-
-## 5. Proporzioni ed equilibrio
-
-| Misura | Valore |
-|---|---|
-| Altezza totale, branchie escluse | 1.57 |
-| Altezza testa / altezza totale | circa 42% |
-| Larghezza massima, alle guance | circa 1.11 |
-| Diametro collo / pancia | circa 0.33 / 0.54 |
-| Braccio, mano inclusa | circa 0.57 |
-| Coda lungo la curva | 1.75 |
+**Tre regole**
+1. **Organico.** Testa, collo, spalle, zampe e coda sono una sola pelle continua, come argilla morbida.
+2. **Pulito.** Un dettaglio resta solo se aiuta la silhouette, l'espressione o la sensazione di pelle viva.
+3. **Presente.** Axl tocca davvero le cose: i piedi stanno a terra, i palmi sul pancino, i pugni sul sacco. Non attraversa niente.
 
 Gerarchia visiva: **testa → branchie → coda → corpo → arti**.
 
-### Come sta su due zampe
-- **Appoggio a tre punti:** due piedi larghi e la base della coda, che sfiora il pavimento.
-- Il baricentro della pelle a riposo è a `z -0.06`. I piedi vanno da `z -0.03` a `0.27`: cade appena dietro i talloni, quindi **la coda serve davvero a reggerlo**. **[provato]**
-- Pancia leggermente avanti, collo leggermente indietro, testa di nuovo avanti: una S verticale.
-- Se la coda si alza, il busto deve inclinarsi in avanti di 5–8° per compensare.
+## 2. Reference
 
-## 6. Anatomia
+Cartella `referece web - Copia/Axolotl`. Sono opere di altri autori: danno la direzione, non si ricalcano e non si pubblicano nel sito.
 
-### 6.1 Colonna e busto
-Catena di sfere fuse, non un cilindro.
-
-| Punto | Posizione | Raggio |
+| File | Prendere | Non prendere |
 |---|---|---|
-| Collo alto | `(0, 1.08, -0.03)` | 0.15 |
-| Collo basso | `(0, 0.93, -0.035)` | 0.155 |
-| Petto | `(0, 0.78, -0.01)` | 0.195 |
-| Pancia | `(0, 0.52, 0.035)` | 0.25 |
-| Bacino | `(0, 0.38, 0)` | 0.215 |
+| `Axl (1)` drago sinuoso | Corpo in un'unica curva, faccia larga e calma, ombre rosa-lilla | Occhi multipli, denti, squame |
+| `Axl (2)` studi dipinti | **Principale.** Pelle crema, guance rosate, volume della bocca, branchie a piuma, pinna ampia | Tratto a matita, costole |
+| `Axl (8)` abissale | Branchie ad arco con punte sature, raggi nella pinna, coda a S | Scheletro, denti, artigli |
+| `Axl (9)` mago | Solo gli abiti | Volumi e posa |
 
-- Il busto è allargato del 7% in X.
-- Il collo è corto ma **visibile**, e si allarga dolcemente sotto la mandibola.
-- Spalle spioventi. Niente costole, muscoli o ombelico.
+## 3. Misure
 
-### 6.2 Testa
-- Base 1.00 × 0.66 × 0.74, centro `(0, 1.26, 0)`. Semialtezza 0.31 sopra e 0.35 sotto.
-- **Guance:** 7% più larghe a `y -0.11` dal centro. **Cranio:** si stringe del 5% in alto.
-- **Muso:** sporge di 0.075, largo e tondo. Mai a punta.
-- **Labbro:** sotto la bocca la superficie rientra di 0.032. Questa piccola ombra dà realismo anche a bocca chiusa.
+**Unità:** 1 = larghezza della testa. Y in alto, Axl guarda verso +Z, origine a terra tra i piedi. Nella stanza è ingrandito di **1,8** (1 unità della stanza = 25 cm): è alto circa 71 cm.
 
-### 6.3 Occhi
-- Raggio 0.112, a `x ±0.31`, `y 1.30`. Centro mezzo raggio sotto la superficie della testa.
-- **Pupilla:** scura, grande, senza bordo netto.
-- **Iride:** viola, più luminosa in basso, con 24 fibre appena percettibili.
-- **Bordo dell'iride:** torna scuro.
-- **Anello palpebrale:** toro sottile (0.0085) color pelle-rosa, orientato come la superficie. Si schiaccia con il battito e sparisce a occhi chiusi.
-- **Riflessi:** uno grande in alto e uno piccolo opposto, uguali nei due occhi.
-- **Occhi chiusi:** arco appoggiato sulla superficie, ∩ felice e ∪ nel sonno.
+| Parte | Misura |
+|---|---|
+| Altezza, branchie escluse | 1,57 |
+| Testa | 1,00 × 0,66 × 0,74, centro a y 1,26; circa il 42% dell'altezza |
+| Larghezza alle guance | 1,11 |
+| Collo / pancia (diametro) | 0,31 / 0,53 |
+| Braccio, mano inclusa | 0,54 |
+| Coda, lungo la curva | 2,35 |
+| Pinna | alta fino a 0,31, massima al 62% della coda |
 
-### 6.4 Bocca e narici
-- Linea a onda larga 0.44, a `y 1.16`, proiettata sul muso. Angoli leggermente in su.
-- Aperta: fagiolo scuro con lingua tonda, senza denti. Va staccata di 0.009 dalla pelle, altrimenti affiorano triangoli simili a denti.
-- Narici minuscole a `x ±0.06`.
+### Busto
+Catena di sfere fuse: collo `y 1,08` (raggio 0,15) → petto `y 0,78` (0,20) → pancia `y 0,52` (0,265, un po' avanti) → bacino `y 0,38` (0,225). Pancia avanti, collo indietro, testa di nuovo avanti.
 
-### 6.5 Branchie
-Tre per lato, dietro le guance, inclinate all'indietro di 15°.
+### Spalle e braccia
+- La spalla è **dentro il busto**, a `(±0,135, 0,85, 0)`: non sporge, la linea del collo scende morbida nel braccio.
+- La fusione con il busto è larga alla spalla (0,20) e si stringe subito dopo (0,05). Così l'attacco è morbido, ma quando il braccio si alza non si tira dietro il fianco.
+- Raggio da 0,092 alla spalla a 0,038 al polso.
 
-| Branchia | Lunghezza | Angolo |
-|---|---|---|
-| Alta | 0.56 | +48° |
-| Media | 0.60 | +12° |
-| Bassa | 0.48 | -22° |
+### Mani e piedi
+- **Volume unico:** polso, palmo e dita sono fusi. 4 dita alle mani, 5 ai piedi.
+- **Pugno:** la stessa mano ha una seconda forma con le dita arrotolate nel palmo. Si usa per la boxe.
+- **Palmo:** sul pancino la mano si stende lungo la pelle, dita verso il centro.
 
-- **Stelo:** arco che si piega verso l'alto, raggio da 0.056 a 0.004.
-- **Filamenti:** 44 per branchia, coni sottili (da 0.0115 a 0.0025) che si curvano verso la punta.
-- **Lunghezza dei filamenti:** da 0.03 alle estremità a circa 0.17 al centro. Così la sagoma diventa una foglia.
-- **Irregolarità:** ±12% su posizione e lunghezza. Senza, sembrano pettini.
-- **Colore:** crema alla radice, rosa a metà, magenta in punta.
+### Coda
+| Situazione | Forma |
+|---|---|
+| In piedi | **S verticale, vista di profilo:** parte dal sedere, scende, risale dietro la schiena, e la punta si ripiega indietro. Da davanti è dritta |
+| Seduto | Appoggiata a terra, curva attorno al corpo |
+| Sdraiato | Distesa in linea con il corpo |
 
-### 6.6 Arti
-- **Braccia:** spalla `(±0.165, 0.85, 0.03)`, raggio da 0.092 a 0.038. Nascono larghe dal petto e si assottigliano fino al polso.
-- **Gambe:** anca `(±0.15, 0.29, 0.02)`, raggio da 0.112 a 0.062. Coscia piena, caviglia sottile.
-- **Mani:** 4 dita. **Piedi:** 5 dita, scala 1.3. È la vera anatomia dell'axolotl.
-- **Dita:** a ventaglio (±49°), lunghe 0.09–0.11, più strette a metà e con un piccolo polpastrello.
+La guidano 6 nodi con inclinazioni `-0,4 · 0,15 · 1,05 · 1,75 · 1,4 · 0,35` rad (`tail.standPitch`). La pelle segue una curva morbida (B-spline) che passa tra i nodi, con 18 ossa corte che si allungano insieme a lei: niente gomiti. La pinna nasce bassa sulla schiena e avvolge la coda sopra e sotto, con raggi sottili.
 
-### 6.7 Coda e pinna
-- **Coda:** parte dentro il bacino da `(0, 0.36, -0.06)`, raggio da 0.215 a 0.012. La base è larga quanto il bacino.
-- **Curva:** scende, sfiora terra e risale. Inclinazioni delle 6 ossa: `-0.62, -0.30, 0.02, 0.22, 0.38, 0.45` rad.
-- **Pinna:** nasce sulla schiena a `y 0.74` alta quasi zero, poi segue la coda sopra e sotto.
-- **Altezza pinna:** 0.27 sopra e circa 0.20 sotto, massima al 62% della coda.
-- **Raggi:** circa 34, sottili e inclinati, più visibili vicino alla coda.
-- **Opacità:** 0.92 all'attacco, 0.50 verso il bordo, con un filo più denso sul margine.
-- **Bordo:** ondulazione del 3.5%.
+### Testa
+- **Occhi:** raggio 0,112, a `(±0,31, 1,30)`. Pupilla, iride viola con fibre, anello palpebrale, due riflessi. Chiusi diventano un arco: ∩ felice, ∪ nel sonno.
+- **Bocca:** larga 0,6 a `y 1,125`. È una piega vera della pelle: labbro superiore pieno, rientranza sotto, angoli che affondano nelle guance. Aperta mostra cavità e lingua, mai denti.
+- **Branchie:** tre per lato, lunghe 0,56 / 0,60 / 0,48, ad angoli di 48°, 12° e −22°. Stelo ad arco con 44 filamenti irregolari (24 in qualità bassa).
 
-## 7. Pelle, colore e luce
+## 4. Pelle e colore
 
-**Sensazione:** pelle umida e sottile, con la luce che entra un poco. Non plastica, non porcellana.
-
-### Strati
-1. **Base:** crema.
-2. **Zone chiare:** gola e pancia.
-3. **Zone irrorate:** guance, attacco delle branchie, dita, punta della coda.
-4. **Variazione organica:** macchie larghe e quasi invisibili verso `blush`, tra -2% e +8%. Calcolate sui vertici, non come texture: così non scivolano quando si muove.
-5. **Luce diffusa:** nella zona tra luce e ombra la pelle vira al rosa caldo.
-6. **Bordo luminoso** lilla.
-
-Niente contorni, pori, squame o venature evidenti.
+Pelle umida e sottile, con la luce che entra un poco. Non plastica, non porcellana.
 
 | Token | Hex | Uso |
 |---|---|---|
-| `skin` | `#FBEFE6` | Base |
-| `belly` | `#FFF7F0` | Pancia, gola |
-| `blush` | `#F4A6AE` | Zone irrorate |
-| `gillBase` | `#F29DB0` | Metà delle branchie |
-| `gillTip` | `#E0447A` | Punte dei filamenti |
+| `skin` / `belly` | `#FBEFE6` / `#FFF7F0` | Base / pancia e gola |
+| `blush` | `#F4A6AE` | Guance, dita, punta della coda |
+| `gillBase` / `gillTip` | `#F29DB0` / `#E0447A` | Branchie, da metà alla punta |
 | `fin` | `#E9AEBB` | Pinna |
 | `eye` / `eyeGlow` | `#2A2466` / `#5A4BD0` | Iride |
-| `mouthLine` | `#B5566A` | Bocca, narici, archi degli occhi |
-| `mouthInside` / `tongue` | `#8E2F47` / `#F07F8C` | Bocca aperta |
+| `mouthLine` / `mouthInside` / `tongue` | `#B5566A` / `#8E2F47` / `#F07F8C` | Bocca |
 | `rim` | `#B9A8FF` | Bordo luminoso |
 
-Le altre varianti (selvatico, dorato, rame, melanico, GFP) usano gli stessi token.
+- I colori sono sfumati sui vertici, senza texture: non scivolano quando la pelle si muove.
+- Tra luce e ombra la pelle vira al rosa caldo.
+- Le varianti (selvatico, dorato, rame, melanico, GFP) usano gli stessi token.
 
-### Materiali
+## 5. Movimento
 
-| Parte | Impostazioni |
+1. **Parte il corpo, le estremità seguono.** Coda, mani, branchie, pancia e guance sono legate a molle: arrivano dopo, superano un po' il bersaglio e tornano.
+2. **Mai simmetria perfetta** tra destra e sinistra.
+3. **Il peso si vede:** prima di alzare un piede il bacino si sposta sull'altro.
+4. **Braccia a riposo:** pendono morbide e oscillano appena quando cammina, oppure stanno con i palmi sul pancino.
+5. **Movimento ridotto:** se il sistema lo chiede, oscillazioni e molle si attenuano.
+
+| Branchie | Emozione |
 |---|---|
-| Pelle | `MeshPhysicalMaterial`, `roughness 0.55`, `clearcoat 0.25`, `clearcoatRoughness 0.45`, `sheen 0.35`, vertex color |
-| Branchie | Come la pelle, `emissive` massimo 0.15 |
-| Pinna | Trasparente, `DoubleSide`, `depthWrite false`, raggi e opacità nello shader |
-| Occhi | `roughness 0.08`, `clearcoat 1` |
+| Alte e aperte | Gioia |
+| A ventaglio | Calma |
+| Basse e indietro | Tristezza, timidezza |
+| Tremanti | Curiosità |
 
-**Luce diffusa nel terminatore** (in `onBeforeCompile`, prima di `opaque_fragment`):
+## 6. Pose
 
-```glsl
-float nl = dot(normalize(normal), directionalLights[0].direction);
-float w  = clamp((nl + 0.55) / 1.55, 0.0, 1.0) - clamp(nl, 0.0, 1.0);
-outgoingLight += diffuseColor.rgb * vec3(1.0, 0.62, 0.58) * max(w, 0.0)
-               * directionalLights[0].color * RECIPROCAL_PI * 0.8;
-```
+Le sceglie Axl in base all'umore, mai chi gioca.
 
-La formula non tiene conto delle ombre proiettate. Va protetta con `#if NUM_DIR_LIGHTS > 0`.
+| Posa | Contatti da rispettare |
+|---|---|
+| `stand` in piedi | Piedi a terra, base della coda vicino al pavimento |
+| `sit` seduto | Sedere a terra, gambe avanti, palmi sul pancino |
+| `lie` pancia in giù, testa alta | Mani e pancia a terra |
+| `back` pancia all'aria | Schiena e coda a terra |
+| `prone` disteso a pancia in giù | Busto orizzontale, mani sulla seduta |
+| `stretch` disteso su un fianco | Corpo orizzontale, testa appoggiata |
+| `sleep` sonno | Come `prone`, occhi chiusi, mani sul divano |
 
-**Tone mapping:** three.js `0.160` non ha `NeutralToneMapping`. Nella prova isolata è stato aggiunto a mano, con esposizione 1.1. Nella stanza il nuovo Axl è stato provato con l'attuale ACES e il colore regge: cambiarlo non è indispensabile e modificherebbe tutta la scena.
-
-## 8. Gestures
-
-### Principi
-1. **Parte il corpo, le estremità seguono** con 80–150 ms di ritardo.
-2. **Partenze morbide, arrivi lenti.** Nessuno scatto meccanico.
-3. **Mai simmetria perfetta:** destra e sinistra sfasate di 50–100 ms.
-4. **Il peso si vede:** prima di alzare un piede, il bacino si sposta sull'altro.
-5. **Una posa, un'idea,** leggibile anche in silhouette.
-
-### Branchie ed emozioni
-- **Alte e aperte:** gioia. **A ventaglio:** calma.
-- **Basse e indietro:** timidezza, tristezza. **Tremolio:** curiosità.
-
-### Movimento continuo
-
-| Elemento | Movimento | Periodo |
+| Umore | Come si mette | Che cosa ha voglia di fare |
 |---|---|---|
-| Bacino | Sale e scende di ±0.012 | 4 s |
-| Respiro | Bacino e pancia ±1.2% | 3.2 s, 5 s nel sonno |
-| Coda | Onda dalla base alla punta | 3.5 s |
-| Branchie | ±6°, sfasate tra loro | 2.8 s |
-| Occhi | Battito di 140 ms | Ogni 3–6 s |
+| Tranquillo | In piedi, seduto, sul divano | Passeggia, si guarda allo specchio, suona |
+| Felice | In piedi, seduto | Passeggia, balla, palla, specchio |
+| Al settimo cielo | In piedi | Balla, pouf, xilofono |
+| Giocherellone | In piedi | Palla, sacco, xilofono |
+| Sazio | Seduto, palmi sul pancino | — |
+| Affamato | In piedi, seduto, mani sul pancino | Gironzola |
+| Mal di pancia | Pancia all'aria, su un fianco | — |
+| Triste | Sdraiato, sul divano | — |
+| Annoiato | Sdraiato, sul divano | Palla, xilofono, specchio |
+| Assonnato | Sul divano | Va a dormire al buio |
+| Arrabbiato | In piedi, pugni sui fianchi | Prende a pugni il sacco |
 
-### Libreria
+**Gesti:** saluto, mani sulle guance, gioia, timidezza, curiosità, broncio, "no", sbadiglio, sospiro, pestone, calcio, pugno, xilofono, mangiare.
 
-| Gesto | Target mano | Corpo e testa | Faccia e branchie | Durata |
-|---|---|---|---|---|
-| **Riposo** | `(±0.34, 0.56, 0.12)` | Peso su un lato, testa a 4° | Bocca a onda | Loop |
-| **Saluto** | Una mano a `(0.58, 1.14, 0.20)`, 3 oscillazioni | Si inclina di 8° verso la mano | Sorriso, branchie aperte | 1.6 s |
-| **Mani sulle guance** | `(±0.40, 1.05, 0.29)` | Spalle su, testa giù di 6° | Guance rosa, occhi ad arco | 2.0 s |
-| **Gioia** | `(±0.66, 0.98, 0.10)` | Saltello, una gamba alzata | Bocca aperta, branchie alte | 1.4 s |
-| **Timidezza** | `(±0.07, 0.74, 0.34)` | Busto ruotato di 15° | Sguardo di lato, branchie basse | 2.2 s |
-| **Curiosità** | Riposo | Si sporge di 12°, testa a 14° | Occhi al 108%, branchie tremano | 1.8 s |
-| **Broncio** | `(±0.26, 0.50, 0.10)` | Testa giù di 8°, corpo al 96% | Bocca rovesciata | 2.0 s |
-| **Seduto** | `(±0.30, 0.30, 0.24)` | Bacino a terra, gambe avanti | Secondo l'umore | Loop |
-| **Sonno** | `(±0.11, 0.90, 0.36)` | Raccolto, coda attorno | Occhi chiusi ∪ | Loop |
+**Balli:** `sway`, `twist`, `wave`, `bounce`, `spin`, `waltz`. Ne cambia uno ogni 8 battiti, a tempo con il giradischi o con la musica sentita dal microfono.
 
-Gli altri gesti del gioco (sbadiglio, sospiro, pestone, calcio, "no", mangiare, ballo) restano quelli già definiti in `js/axolotl.js`.
+## 7. Contatti e collisioni
 
-**Verificati con il nuovo corpo:** mani sulle guance, timidezza, sbadiglio, gioia, mangiare, calcio, salto sul pouf, seduto e sonno.
+- **Mani e corpo:** la distanza da testa e busto si calcola sulla stessa superficie da cui nasce la pelle. Se la mano entrerebbe, viene spinta fuori e il gomito si apre.
+- **Mobili:** ognuno ha un ingombro semplice, scatola o cilindro, in `js/solids.js`. Coda e mani ne restano fuori; le branchie si piegano dalla parte libera e, se non c'è posto, si ritirano.
+- **Camminata:** aggira gli oggetti su una griglia e tiene 0,72 unità di distanza.
+- **Divano:** si gira in aria durante il salto, così atterra già orientato.
 
-## 9. Abiti (solo da `Axl (9)`) [da provare]
+## 8. Costumi
 
-Il personaggio base resta **senza abiti**. Sono un guardaroba opzionale per il pannello **Aspetto**, da ridisegnare in chiave originale.
+Sette voci nel pannello **Aspetto**: nessuno, mago, supereroe, pirata, chef, apina, festa. Ogni costume lo veste per intero: tuta, scarpe, guanti o polsini, accessori, copricapo.
 
-| Capo | Forma | Attacco | Attenzione |
-|---|---|---|---|
-| **Cappello da mago** | Cono morbido piegato a metà, tesa larga e irregolare | Testa, `y 1.50` | La tesa sta davanti alle branchie alte e non copre gli occhi |
-| **Colletto a punte** | Anello smerlato di 8–10 punte | Collo, `y 0.95` | Segue petto e testa a metà |
-| **Gilet corto** | Aperto davanti, maniche brevissime | Petto | Lascia libere le spalle |
-| **Cintura con fusciacca** | Fascia doppia con due lembi sfrangiati | Bacino, `y 0.42` | I lembi stanno ai lati della coda |
-| **Fermaglio a conchiglia** | Piccola conchiglia dorata | Cappello o colletto | Unico dettaglio metallico |
-| **Bastone** | Ramo nodoso con punta a tre rebbi | Mano destra | Alto circa 1.5, appoggiato a terra |
+- **La tuta è ricavata dalla pelle**, spostata in fuori di 0,018. Usa le stesse ossa, quindi non si buca in nessuna posa.
+- Disegni, bordi e cinture sono nello shader del tessuto. Fibbie, bottoni e gonne sono pezzi legati alle ossa.
+- I copricapi lasciano libere le branchie e gli occhi.
+- La stoffa è opaca, in contrasto con la pelle umida.
 
-**Colori:** blu notte `#2B3358`, prugna `#6B3A6E`, viola `#8A4FD0`, cuoio `#7A5236`, oro `#D9A441`.
-
-**Regole**
-- Massimo **tre capi insieme**, altrimenti si perde la silhouette.
-- Tessuto opaco (`roughness 0.85`), in contrasto con la pelle umida.
-- Fiamme, magia e cerchio a terra sono effetti, non abiti: restano fuori.
-
-**Costruzione:** gilet, colletto e cintura si ricavano dallo stesso campo della pelle, spostato in fuori di 0.012–0.02 e tagliato alle altezze indicate. Usano le stesse ossa, quindi seguono il corpo.
-
-## 10. Architettura delle classi
-
-Oggi il codice usa la classe `Axolotl` (con `skinField()`, `buildSkin()`, `updateSkin()`), la classe `Tube` e le funzioni di `js/organic.js`. La tabella è la **divisione proposta** per separare `js/axolotl.js` in parti piccole. **[da provare]**
-
-| Classe | File | Responsabilità | Metodi principali |
-|---|---|---|---|
-| `Axolotl` | `axolotl.js` | Punto di accesso usato da `main.js` | `update()`, `play()`, `setMorph()`, `partAt()`, `mouthWorld()` |
-| `SkinField` | `organic.js` | Volumi del corpo e loro fusione | `distance(p)`, `influences(p)` |
-| `SkinBuilder` | `organic.js` | Dal campo alla mesh con normali e pesi | `build(cell)` |
-| `AxolotlRig` | `rig.js` | 17 ossa, IK, catena della coda | `solve(pose)`, `boneDeltas()` |
-| `HeadSurface` | `head.js` | Superficie analitica della testa | `z(x, y)`, `normal(x, y)` |
-| `Eye` | `face.js` | Iride, riflessi, palpebra, arco | `look()`, `setOpen()`, `setArc()` |
-| `Mouth` | `face.js` | Onda, apertura, lingua | `set(smile, open)` |
-| `Gill` | `gills.js` | Una branchia: stelo e filamenti | `setLift()`, `sway()` |
-| `Extremity` | `limbs.js` | Mano o piede con n dita | `orient()` |
-| `TailFin` | `tail.js` | Nastro della pinna e raggi | `update(curve)` |
-| `SkinPainter` | `skin.js` | Colori per vertice dai token | `paint(morph)` |
-| `SkinMaterial` | `skin.js` | Bordo luminoso e luce diffusa | `create(options)` |
-| `PoseMixer` | `pose.js` | Somma posa, umore, gesto e idle | `target()`, `damp()` |
-| `GestureLibrary` | `pose.js` | Dati dei gesti e degli umori | `get(name)` |
-| `Wardrobe` | `wardrobe.js` | Abiti opzionali | `wear()`, `remove()` |
-
-**Interfaccia da non rompere:** `main.js` usa `root`, `hips`, `yaw`, `speed`, `pose`, `moodKey`, `look`, `dance`, `beat`, `tuck`, `busy`, `gesture`, `play()`, `setMorph()`, `mouthWorld()`, `headWorld()`, `forwardWorld()`. Devono restare uguali.
-
-### Pelle unica: come si costruisce [provato]
+## 9. Come è costruito
 
 1. Ogni parte è un volume semplice: catene di coni tondi, più la testa.
-2. I volumi si fondono con un minimo morbido:
+2. I volumi si fondono con un minimo morbido (`smin`). Raggi: coda 0,17, spalle 0,20, collo 0,13, gambe 0,10.
+3. `surfaceNets` li trasforma in triangoli e riporta ogni vertice sulla superficie esatta.
+4. I pesi delle **29 ossa** nascono dalle stesse distanze: bacino, petto, testa, due per arto, 18 per la coda.
+5. A ogni fotogramma: posa + umore + gesto + ballo → parametri smorzati → ossa → molle → braccia (IK) → contatti.
 
-```js
-const smin = (a, b, k) => {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-};
-```
-
-3. `surfaceNets` trasforma il campo in triangoli, poi ogni vertice viene riportato sulla superficie esatta e la normale si legge dal gradiente.
-4. I pesi delle ossa nascono dalle distanze: vicino alla spalla un vertice segue sia il petto sia il braccio.
-5. Il risultato è una sola `SkinnedMesh`.
-
-| Fusione | Raggio `k` |
+| File | Contenuto |
 |---|---|
-| Busto e coda | 0.16 |
-| Spalle | 0.13 |
-| Testa e collo | 0.11 |
-| Gambe | 0.085 |
+| `character.js` | Misure e varianti di colore |
+| `axolotl.js` | Classe `Axolotl`: pelle, ossa, animazione, contatti |
+| `axolotl-parts.js` | Mani, piedi, branchie, materiali della pelle |
+| `head-surface.js`, `body-surface.js` | Superfici di testa e busto, condivise da pelle, mani e costumi |
+| `organic.js` | Fusione dei volumi e creazione della superficie |
+| `poses.js` | Pose, umori, gesti e balli: solo dati |
+| `springs.js` | Molle |
+| `solids.js` | Ingombri dei mobili |
+| `garments.js`, `costumes.js` | Sartoria e costumi |
+| `behavior.js` | Che cosa fa e quando |
 
-Aumentare `k` rende più morbido ma cancella la forma: oltre 0.11 le gambe spariscono nel bacino.
+**Per aggiungere** una posa, un gesto o un ballo basta una voce in `poses.js`; un costume, una voce in `costumes.js`; una preferenza d'umore, le tabelle in cima a `behavior.js`.
 
-### Ossa
+## 10. Prestazioni
 
-| Indice | Osso |
-|---|---|
-| 0, 1, 2 | Bacino, petto, testa |
-| 3–10 | Due per arto, nell'ordine braccio e gamba sinistri, braccio e gamba destri |
-| 11–16 | Coda |
+- Qualità bassa (telefoni): celle della pelle da 0,032 invece di 0,023, 24 filamenti per branchia, specchio più piccolo.
+- L'animazione di Axl costa 0,6–0,8 ms a fotogramma sul computer di prova.
+- Il peso maggiore è disegnare la stanza. Se i fotogrammi calano, `main.js` abbassa la risoluzione da solo, fino a 0,7.
+- Clic e carezze colpiscono volumi invisibili semplici, non la pelle.
 
-Occhi, bocca e branchie restano figli del gruppo testa. Mani e piedi restano mesh separate, appoggiate su polsi e caviglie.
-
-## 11. Parametri
-
-Valori di riferimento. In `js/character.js` ci sono gli stessi numeri, tranne `sink` e `blend`, che per ora stanno in `js/axolotl.js`.
-
-```js
-export const AXOLOTL = {
-  scale: 1.8,
-  head:  { size: [1.0, 0.66, 0.74], top: 0.31, bottom: 0.35, center: [0, 1.26, 0], exponent: 2.15 },
-  spine: [[0, 1.08, -0.03, 0.15], [0, 0.93, -0.035, 0.155], [0, 0.78, -0.01, 0.195],
-          [0, 0.52, 0.035, 0.25], [0, 0.38, 0, 0.215]],
-  eye:   { radius: 0.112, x: 0.31, y: 1.30, sink: 0.5 },
-  mouth: { width: 0.44, y: 1.16 },
-  gills: { x: 0.46, tiltBack: 15, lengths: [0.56, 0.60, 0.48], angles: [48, 12, -22], filaments: 44 },
-  arm:   { shoulder: [0.165, 0.85, 0.03], length: 0.42, hand: 0.12, radius: [0.092, 0.038] },
-  leg:   { hip: [0.15, 0.29, 0.02], length: 0.25, radius: [0.112, 0.062] },
-  tail:  { start: [0, 0.36, -0.06], length: 1.75, radius: [0.215, 0.012], bones: 6 },
-  fin:   { startY: 0.74, maxHeight: 0.27, peakAt: 0.62 },
-  blend: { tail: 0.16, shoulder: 0.13, neck: 0.11, leg: 0.085 },
-};
-```
-
-## 12. Prestazioni
-
-| Voce | Qualità alta | Qualità bassa |
-|---|---|---|
-| Triangoli totali | circa 52.000 | circa 33.000 |
-| Triangoli della sola pelle | circa 25.000 | circa 13.000 |
-| Mesh visibili | 28 | 28 |
-| Creazione della pelle, solo all'avvio | 0,6–0,7 s | circa 0,4 s |
-
-- **Qualità bassa:** cella da 0.032 invece di 0.023 e 24 filamenti per branchia. **[provato]**
-- **Clic e carezze:** non colpiscono la pelle animata ma volumi invisibili semplici (testa, busto, arti, coda). **[provato]**
-- I fotogrammi al secondo su telefono vanno ancora misurati.
-- Con `prefers-reduced-motion`: solo respiro e battito di ciglia.
-
-## 13. Checklist
+## 11. Controllo prima di consegnare
 
 - [ ] In silhouette nera si riconosce subito un axolotl.
-- [ ] Nessuna giunzione visibile tra testa, collo, spalle, gambe e coda, in tutte le pose.
-- [ ] Sta in piedi in modo credibile di fronte, a 3/4 e di profilo.
-- [ ] La coda tocca o sfiora terra a riposo e non entra nel pavimento.
-- [ ] Le branchie sembrano piume, non pettini né coralli.
-- [ ] Pupilla e iride si distinguono alla distanza di gioco.
-- [ ] Le mani non attraversano guance e pancia.
-- [ ] Le emozioni si leggono anche coprendo la bocca.
-- [ ] Tutte le varianti di colore restano leggibili, anche di notte.
+- [ ] Nessuna giunzione tra testa, spalle, gambe e coda, anche a braccia alzate.
+- [ ] Di profilo la coda disegna una S; di fronte è dritta.
+- [ ] Mani, coda e branchie non entrano nel corpo né nei mobili.
+- [ ] Ogni posa tocca ciò su cui si appoggia.
+- [ ] L'umore si legge anche coprendo la bocca.
+- [ ] Ogni costume copre tutto il corpo in tutte le pose.
 
-**Da evitare sempre:** contorni neri, denti, artigli, squame, scheletro, occhi extra, muso appuntito, volumi incastrati, particelle decorative.
+**Da evitare sempre:** contorni neri, denti, artigli, squame, occhi extra, muso appuntito.

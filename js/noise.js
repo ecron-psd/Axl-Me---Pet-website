@@ -52,52 +52,6 @@ export function fbm2(noise, x, y, octaves = 4, gain = 0.5) {
     return sum / norm;
 }
 
-/** Value noise 3D (non ripetibile) per deformare le rocce. */
-export function createNoise3D(seed) {
-    const rand = mulberry32(seed);
-    const perm = new Uint8Array(512);
-    const values = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-        perm[i] = i;
-        values[i] = rand();
-    }
-    for (let i = 255; i > 0; i--) {
-        const j = Math.floor(rand() * (i + 1));
-        [perm[i], perm[j]] = [perm[j], perm[i]];
-    }
-    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
-    const v = (x, y, z) => values[perm[perm[perm[x & 255] + (y & 255)] + (z & 255)]];
-
-    return (x, y, z) => {
-        const xi = Math.floor(x);
-        const yi = Math.floor(y);
-        const zi = Math.floor(z);
-        const fx = smooth(x - xi);
-        const fy = smooth(y - yi);
-        const fz = smooth(z - zi);
-        const lerp = (a, b, t) => a + (b - a) * t;
-        const x00 = lerp(v(xi, yi, zi), v(xi + 1, yi, zi), fx);
-        const x10 = lerp(v(xi, yi + 1, zi), v(xi + 1, yi + 1, zi), fx);
-        const x01 = lerp(v(xi, yi, zi + 1), v(xi + 1, yi, zi + 1), fx);
-        const x11 = lerp(v(xi, yi + 1, zi + 1), v(xi + 1, yi + 1, zi + 1), fx);
-        return lerp(lerp(x00, x10, fy), lerp(x01, x11, fy), fz);
-    };
-}
-
-export function fbm3(noise, x, y, z, octaves = 4) {
-    let amp = 1;
-    let freq = 1;
-    let sum = 0;
-    let norm = 0;
-    for (let o = 0; o < octaves; o++) {
-        sum += noise(x * freq, y * freq, z * freq) * amp;
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.03;
-    }
-    return sum / norm;
-}
-
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const smoothstep = (a, b, v) => {
     const t = clamp((v - a) / (b - a), 0, 1);

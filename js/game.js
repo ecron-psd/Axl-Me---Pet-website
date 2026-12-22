@@ -2,19 +2,22 @@
 // stati d'animo positivi e negativi (ognuno con la sua cura), cibi con gusti personali,
 // orologio di gioco con giorni che passano, esperienza, livelli, aspetto e traguardi.
 import { MORPHS } from "./character.js";
+import { COSTUME_LIST, isCostume } from "./costumes.js";
 
 const SAVE_KEY = "axo-save-v1";
 
 // Calo di base (punti al secondo); gli stati d'animo lo accelerano o lo rallentano.
-const BASE_HUNGER = 1 / 40;
+const BASE_HUNGER = 1 / 30;
+const NIGHT_HUNGER = 2.8; // sazietà persa per ogni ora di sonno: circa 25 in una notte
+const NIGHT_FLOOR = 5; // dormendo non arriva mai a zero
 const BASE_HAPPY = 1 / 50;
 const BORED_RATE = 0.7; // noia al secondo, quando nessuno gioca con lui
 
 // Orologio di gioco: un giorno dura DAY_MINUTES minuti reali; mentre dorme il tempo corre più veloce.
-export const DAY_MINUTES = 24;
+const DAY_MINUTES = 24;
 export const SLEEP_SPEEDUP = 8;
 export const HOURS_PER_SECOND = 24 / (DAY_MINUTES * 60);
-export const BEDTIME = 21.5; // da qui ha sonno
+const BEDTIME = 21.5; // da qui ha sonno
 export const LATE = 23.5; // da qui crolla da solo
 export const WAKE = 7;
 
@@ -33,12 +36,12 @@ export const FOODS = {
  */
 export const MOODS = {
     asleep: { text: "Dorme" },
-    angry: { text: "Arrabbiato", bad: true, cure: "Lascialo calmare, metti un disco o dagli una fragola" },
+    angry: { text: "Arrabbiato", bad: true, cure: "Fallo sfogare al sacco, metti un disco o dagli una fragola" },
     bloated: { text: "Mal di pancia", bad: true, cure: "Massaggiagli la pancia" },
     hungry: { text: "Affamato", bad: true, cure: "Dagli da mangiare" },
     sad: { text: "Triste", bad: true, cure: "Accarezzalo sulla testa" },
     sleepy: { text: "Assonnato", bad: true, cure: "Spegni le luci per metterlo a nanna" },
-    bored: { text: "Annoiato", bad: true, cure: "Gioca con lui: palla, pouf, musica o bolle" },
+    bored: { text: "Annoiato", bad: true, cure: "Gioca con lui: palla, pouf, sacco, xilofono, musica o bolle" },
     ecstatic: { text: "Al settimo cielo" },
     full: { text: "Sazio" },
     happy: { text: "Felice" },
@@ -54,7 +57,7 @@ export const MOODS = {
     relieved: { text: "Che sollievo" },
 };
 
-export const ACHIEVEMENTS = {
+const ACHIEVEMENTS = {
     primo_pasto: { title: "Primo pasto", text: "Axl ha mangiato per la prima volta." },
     ghiottone: { title: "Buona forchetta", text: "25 bocconi mangiati." },
     buongustaio: { title: "Buongustaio", text: "Hai scoperto il suo cibo preferito." },
@@ -62,11 +65,33 @@ export const ACHIEVEMENTS = {
     perle: { title: "Acchiappabolle", text: "5 bolle di sapone scoppiate." },
     calciatore: { title: "Calciatore", text: "5 calci alla palla." },
     trampolino: { title: "Trampolino", text: "Ha saltato sul pouf." },
-    dj: { title: "Ballerino", text: "Ha ballato con il giradischi." },
+    pugile: { title: "Peso piuma", text: "Una serie di pugni al sacco." },
+    musicista: { title: "Musicista", text: "Ha suonato lo xilofono." },
+    divano: { title: "Re del divano", text: "Si è messo comodo sul divano." },
+    vanitoso: { title: "Che bello che sono", text: "Si è ammirato allo specchio." },
+    dj: { title: "Ballerino", text: "Ha ballato a tempo di musica." },
     buonanotte: { title: "Sogni d'oro", text: "L'hai messo a nanna spegnendo le luci." },
     stilista: { title: "Stilista", text: "Provati 3 colori diversi." },
+    guardaroba: { title: "In maschera", text: "Provati 3 travestimenti." },
     crescita: { title: "Cresce in fretta", text: "Raggiunto il livello 5." },
     pancia: { title: "Pancia sensibile", text: "Gli hai toccato la pancia. Prrt." },
+};
+
+// Classi Tailwind degli elementi creati qui.
+const goalIcon = (color, body) => `<svg viewBox="0 0 24 24" class="icon absolute top-1/2 left-2.5 -translate-y-1/2 ${color}" aria-hidden="true">${body}</svg>`;
+const LOCK_ICON = goalIcon("text-soft", '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>');
+const CHECK_ICON = goalIcon("text-gold", '<circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.8-5.4"/>');
+const GOAL = {
+    done: "relative grid gap-0.5 rounded-xl bg-white/8 py-2 pr-3 pl-11 text-sm",
+    locked: "relative grid gap-0.5 rounded-xl bg-black/30 py-2 pr-3 pl-11 text-sm text-soft",
+};
+const CHOICE = "grid grid-cols-[36px_1fr] items-center gap-x-2.5 rounded-[14px] border border-line bg-white/5 p-2.5 text-left hover:bg-white/10 aria-pressed:border-pink aria-pressed:bg-pink/14";
+const TOAST = "grid animate-pop gap-0.5 rounded-[14px] border border-l-4 border-line bg-coffee px-3.5 py-2.5 transition duration-400 data-out:-translate-y-2 data-out:opacity-0";
+const TOAST_COLORS = { level: "border-l-gold", achievement: "border-l-gold", unlock: "border-l-pink", music: "border-l-sky" };
+const FLOAT = "absolute animate-rise font-extrabold whitespace-nowrap [text-shadow:0_2px_8px_rgb(0_0_0/0.4)]";
+const FLOAT_COLORS = {
+    xp: "text-gold", heart: "text-[1.8rem] text-pink", boop: "text-[1.6rem] text-white", nope: "text-sm text-[#ffd0c2]",
+    zzz: "font-display text-2xl text-[#dfe6ff] [animation-duration:2.4s]", fart: "font-display text-[1.4rem] text-[#e3f0a0]",
 };
 
 const xpForLevel = (level) => 60 + level * 40;
@@ -82,11 +107,11 @@ function pickTastes() {
 function defaultState() {
     return {
         xp: 0, level: 1, hunger: 70, happiness: 70, boredom: 20, anger: 0, bloat: 0,
-        morph: "leucistico", tried: ["leucistico"],
+        morph: "leucistico", tried: ["leucistico"], costume: "nessuno", worn: [],
         eaten: 0, pets: 0, pearls: 0, kicks: 0,
         ...pickTastes(), knownFav: false, knownDis: false,
         hour: 9, day: 1, startDate: Date.now(),
-        achievements: [], lastSeen: Date.now(), seenHelp: false,
+        achievements: [], lastSeen: Date.now(), welcomed: false,
     };
 }
 
@@ -95,8 +120,8 @@ export class Game {
         this.sound = sound;
         this.state = this.load();
         this.el = Object.fromEntries(
-            ["level", "xp-bar", "xp-text", "mood", "mood-cure", "hunger-bar", "happy-bar", "hunger-val", "happy-val",
-                "clock", "since", "toasts", "fx", "morph-grid", "achievement-list"].map((id) => [id, document.getElementById(id)]),
+            ["level", "xp-bar", "xp-text", "mood", "mood-dot", "mood-cure", "hunger-bar", "happy-bar", "hunger-val", "happy-val",
+                "clock", "since", "toasts", "fx", "morph-grid", "costume-grid", "achievement-list", "achievement-count"].map((id) => [id, document.getElementById(id)]),
         );
         this.listeners = {};
         this.saveTimer = 0;
@@ -141,6 +166,8 @@ export class Game {
         s.hour = hours % 24;
         if (!MORPHS[s.morph]) s.morph = "leucistico";
         if (!Array.isArray(s.tried)) s.tried = [s.morph];
+        if (!isCostume(s.costume)) s.costume = "nessuno";
+        if (!Array.isArray(s.worn)) s.worn = [];
         if (!s.startDate) s.startDate = Date.now(); // partite salvate prima che esistesse la data d'inizio
         if (!FOODS[s.favorite] || !FOODS[s.disliked]) Object.assign(s, pickTastes());
         return s;
@@ -157,11 +184,12 @@ export class Game {
         const hour = this.state.hour;
         const day = this.state.day;
         this.state = defaultState();
-        Object.assign(this.state, { seenHelp: true, hour, day });
+        Object.assign(this.state, { welcomed: true, hour, day });
         this.feeling = null;
         this.save();
         this.render();
         this.emit("morph", this.state.morph);
+        this.emit("costume", this.state.costume);
     }
 
     // --- Orologio ------------------------------------------------------------------
@@ -247,8 +275,8 @@ export class Game {
         let h = BASE_HUNGER;
         let p = BASE_HAPPY;
         if (this.asleep) {
-            // Dormendo consuma poco e, se non ha fame, si ricarica di buonumore. Passa tutto.
-            h *= 0.3;
+            // La notte dura poco (il tempo corre) ma la sazietà cala lo stesso: al mattino ha un po' di fame.
+            h = s.hunger > NIGHT_FLOOR ? NIGHT_HUNGER * HOURS_PER_SECOND * SLEEP_SPEEDUP : 0;
             p = s.hunger > 25 ? -0.04 : p * 0.3;
             s.boredom = Math.max(0, s.boredom - dt * 1.2);
             s.anger = Math.max(0, s.anger - dt * 5);
@@ -418,16 +446,19 @@ export class Game {
         return relief;
     }
 
-    /** Ha giocato: kind = "ball" | "pouf" | "pearl". */
+    /** Ha giocato: kind = "ball" | "pouf" | "pearl" | "bag" | "xylo" | "sofa" | "mirror". */
     played(kind, screen) {
         const s = this.state;
-        const cfg = { ball: [22, 4, 5], pouf: [35, 6, 8], pearl: [18, 4, 15] }[kind] || [10, 2, 2];
+        const cfg = { ball: [22, 4, 5], pouf: [35, 6, 8], pearl: [18, 4, 15], bag: [30, 6, 8], xylo: [30, 6, 8], sofa: [8, 4, 4], mirror: [15, 6, 5] }[kind] || [10, 2, 2];
         s.boredom = Math.max(0, s.boredom - cfg[0]);
         this.changeNeed("happiness", cfg[1]);
         this.addXP(cfg[2], screen);
         if (s.anger < 40) this.feel("playful", 5);
         if (kind === "ball" && ++s.kicks >= 5) this.unlock("calciatore");
-        if (kind === "pouf") this.unlock("trampolino");
+        // Al sacco la rabbia si scarica.
+        if (kind === "bag") s.anger = Math.max(0, s.anger - 45);
+        const reward = { pouf: "trampolino", bag: "pugile", xylo: "musicista", sofa: "divano", mirror: "vanitoso" }[kind];
+        if (reward) this.unlock(reward);
         if (kind === "pearl" && ++s.pearls >= 5) this.unlock("perle");
     }
 
@@ -468,14 +499,23 @@ export class Game {
     }
 
     setMorph(key) {
-        if (!MORPHS[key] || key === this.state.morph) return;
+        if (MORPHS[key]) this.changeLook("morph", key, "tried", "stilista");
+    }
+
+    setCostume(key) {
+        if (isCostume(key)) this.changeLook("costume", key, "worn", "guardaroba");
+    }
+
+    /** Cambia colore o travestimento; dopo tre diversi arriva il traguardo. */
+    changeLook(field, key, history, achievement) {
         const s = this.state;
-        s.morph = key;
-        if (!s.tried.includes(key)) s.tried.push(key);
-        if (s.tried.length >= 3) this.unlock("stilista");
+        if (s[field] === key) return;
+        s[field] = key;
+        if (key !== "nessuno" && !s[history].includes(key)) s[history].push(key);
+        if (s[history].length >= 3) this.unlock(achievement);
         this.save();
         this.render();
-        this.emit("morph", key);
+        this.emit(field, key);
     }
 
     // --- Interfaccia ---
@@ -488,8 +528,7 @@ export class Game {
         e["xp-text"].textContent = `${Math.floor(s.xp)} / ${need} XP`;
         const mood = this.mood;
         e.mood.textContent = mood.text;
-        e.mood.dataset.mood = mood.key;
-        e.mood.dataset.bad = !!mood.bad;
+        e["mood-dot"].dataset.tone = { ecstatic: "gold", dancing: "gold", asleep: "night" }[mood.key] ?? (mood.bad ? "bad" : "good");
         e["mood-cure"].textContent = mood.cure || "";
         e["mood-cure"].hidden = !mood.cure;
         e["hunger-bar"].style.transform = `scaleX(${s.hunger / 100})`;
@@ -519,53 +558,70 @@ export class Game {
 
     renderAlbum() {
         const s = this.state;
-        this.el["morph-grid"].replaceChildren(...Object.entries(MORPHS).map(([key, m]) => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.className = "morph";
-            b.setAttribute("aria-pressed", String(s.morph === key));
-            b.style.setProperty("--a", m.skin);
-            b.style.setProperty("--b", m.gillTip);
-            b.innerHTML = `<span class="swatch" aria-hidden="true"></span>
-                <span class="morph-name">${m.label}</span>
-                <span class="morph-meta">${s.morph === key ? "In uso" : "Disponibile"}</span>`;
-            b.addEventListener("click", () => {
-                this.setMorph(key);
-                this.renderAlbum();
-            });
-            return b;
-        }));
+        const colors = Object.entries(MORPHS).map(([key, m]) => ({ key, label: m.label, colors: [m.skin, m.gillTip] }));
+        this.renderChoices("morph-grid", colors, s.morph, (key) => this.setMorph(key));
+        this.renderChoices("costume-grid", COSTUME_LIST, s.costume, (key) => this.setCostume(key));
+    }
+
+    /** Traguardi: quelli non ancora raggiunti restano segreti, con il lucchetto. */
+    renderGoals() {
+        const { achievements } = this.state;
+        this.el["achievement-count"].textContent = `${achievements.length} di ${Object.keys(ACHIEVEMENTS).length} sbloccati`;
         this.el["achievement-list"].replaceChildren(...Object.entries(ACHIEVEMENTS).map(([id, a]) => {
             const li = document.createElement("li");
-            const done = s.achievements.includes(id);
-            li.className = done ? "done" : "";
-            li.innerHTML = `<strong>${a.title}</strong><span>${a.text}</span>`;
-            li.setAttribute("aria-label", `${a.title}: ${done ? "ottenuto" : "da ottenere"}`);
+            const done = achievements.includes(id);
+            li.className = done ? GOAL.done : GOAL.locked;
+            const secret = "blur-xs select-none";
+            li.innerHTML = done ? `${CHECK_ICON}<strong>${a.title}</strong><span class="text-xs text-soft">${a.text}</span>`
+                : `${LOCK_ICON}<strong class="${secret}" aria-hidden="true">Traguardo segreto</strong><span class="text-xs ${secret}" aria-hidden="true">Gioca con Axl per scoprirlo</span>`;
+            li.setAttribute("aria-label", done ? `${a.title}, ottenuto` : "Traguardo segreto, ancora bloccato");
             return li;
+        }));
+    }
+
+    /** Griglia di scelte con un campione a due colori; quella in uso è premuta. */
+    renderChoices(gridId, items, current, choose) {
+        this.el[gridId].replaceChildren(...items.map(({ key, label, colors }) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = CHOICE;
+            b.dataset.key = key;
+            b.setAttribute("aria-pressed", String(current === key));
+            b.style.setProperty("--a", colors[0]);
+            b.style.setProperty("--b", colors[1]);
+            b.innerHTML = `<span class="row-span-2 size-9 rounded-full bg-[radial-gradient(circle_at_35%_35%,var(--a)_55%,var(--b)_56%)] shadow-[inset_0_-4px_8px_rgb(0_0_0/0.25)]" aria-hidden="true"></span>
+                <span class="text-[0.85rem] font-bold">${label}</span>
+                <span class="text-[0.72rem] text-soft">${current === key ? "In uso" : "Disponibile"}</span>`;
+            b.addEventListener("click", () => {
+                choose(key);
+                this.renderAlbum();
+                this.el[gridId].querySelector(`[data-key="${key}"]`).focus();
+            });
+            return b;
         }));
     }
 
     toast(title, text, kind = "") {
         const t = document.createElement("div");
-        t.className = `toast ${kind}`;
-        t.innerHTML = `<strong></strong><span></span>`;
+        t.className = `${TOAST} ${TOAST_COLORS[kind] ?? "border-l-mint"}`;
+        t.innerHTML = `<strong class="text-[0.9rem]"></strong><span class="text-[0.8rem] text-soft"></span>`;
         t.firstChild.textContent = title;
         t.lastChild.textContent = text;
         this.el.toasts.append(t);
         while (this.el.toasts.children.length > 3) this.el.toasts.firstChild.remove();
-        setTimeout(() => t.classList.add("out"), 3200);
+        setTimeout(() => { t.dataset.out = ""; }, 3200);
         setTimeout(() => t.remove(), 3700);
     }
 
     floatText(screen, text, kind) {
         if (!screen) return;
         const s = document.createElement("span");
-        s.className = `float ${kind}`;
+        s.className = `${FLOAT} ${FLOAT_COLORS[kind] ?? ""}`;
         s.textContent = text;
         s.style.left = `${screen.x}px`;
         s.style.top = `${screen.y}px`;
         s.style.setProperty("--drift", `${(Math.random() - 0.5) * 60}px`);
         this.el.fx.append(s);
-        setTimeout(() => s.remove(), 1400);
+        s.addEventListener("animationend", () => s.remove());
     }
 }

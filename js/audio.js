@@ -1,6 +1,7 @@
 // Effetti sonori e musica sintetizzati con Web Audio: nessun file da scaricare.
 import { mulberry32 } from "./noise.js";
 import { SONGS } from "./songs.js";
+import { Piano } from "./piano.js";
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -207,6 +208,20 @@ export class Sound {
         this.tone({ type: "triangle", from: 500, to: 700, dur: 0.08, gain: 0.08, delay: 0.01 });
     }
 
+    /** Pugno sul sacco: colpo sordo e un soffio di pelle. */
+    punch() {
+        this.tone({ from: 150, to: 52, dur: 0.16, gain: 0.5 });
+        this.noise({ dur: 0.07, gain: 0.28, freq: 900, q: 0.7 });
+    }
+
+    /** Barra dello xilofono (0–7, scala di Do). */
+    xylo(i) {
+        const f = midi([72, 74, 76, 77, 79, 81, 83, 84][i]);
+        this.tone({ type: "sine", from: f, dur: 0.7, gain: 0.26 });
+        this.tone({ type: "sine", from: f * 3.93, dur: 0.12, gain: 0.08 });
+        this.noise({ dur: 0.015, gain: 0.1, freq: 3500, q: 1 });
+    }
+
     boing() {
         this.tone({ type: "sine", from: 180, to: 520, dur: 0.28, gain: 0.25 });
         this.tone({ type: "triangle", from: 360, to: 900, dur: 0.22, gain: 0.06, delay: 0.02 });
@@ -348,7 +363,7 @@ export class Sound {
     /** Battiti (del ballo) trascorsi dall'inizio del disco: vale anche ad audio spento. */
     get beat() {
         if (!this.musicOn) return 0;
-        return ((performance.now() - this.musicStart) / 1000) * (this.song.dance / 60);
+        return Math.max(0, (performance.now() - this.musicStart) / 1000) * (this.song.dance / 60);
     }
 
     /** Accende o spegne il giradischi (riparte dal disco su cui era rimasto). */
@@ -396,9 +411,23 @@ export class Sound {
         crackle.start();
         this.crackle = crackle;
         this.musicBus.connect(this.master);
-        this.step = 0;
-        this.nextStepTime = ctx.currentTime + 0.08;
+        this.piano ??= new Piano(ctx);
+        this.piano.output.disconnect();
+        this.piano.output.connect(this.musicBus);
+        this.cueSong(0.08);
         this.scheduler = setInterval(() => this.scheduleMusic(), 40);
+    }
+
+    /** Prepara il brano sul piatto: parte dopo `delay` secondi, appena le note del piano sono pronte. */
+    async cueSong(delay) {
+        const { song, musicBus, ctx } = this;
+        const startAt = ctx.currentTime + delay;
+        this.step = 0;
+        this.nextStepTime = null;
+        if (song.notes) await this.piano.prepare(song.notes);
+        if (this.musicBus !== musicBus || this.song !== song) return; // nel frattempo il disco è cambiato
+        this.nextStepTime = Math.max(startAt, ctx.currentTime + 0.05);
+        this.musicStart = performance.now() + (this.nextStepTime - ctx.currentTime) * 1000;
     }
 
     stopMusicNodes() {
@@ -417,7 +446,7 @@ export class Sound {
     }
 
     scheduleMusic() {
-        if (!this.ctx || !this.musicBus) return;
+        if (!this.musicBus || this.nextStepTime === null) return;
         const ctx = this.ctx;
         while (this.nextStepTime < ctx.currentTime + 0.15) {
             const song = this.song;
@@ -425,11 +454,9 @@ export class Sound {
             // Finito il disco (dopo qualche ripetizione) passa al successivo.
             if (this.step >= song.loop * song.repeats) {
                 this.songIndex = (this.songIndex + 1) % SONGS.length;
-                this.step = 0;
-                this.musicStart = performance.now() + (this.nextStepTime - ctx.currentTime) * 1000;
                 this.onSong?.(this.song);
-                this.nextStepTime += 0.6; // una pausa tra un disco e l'altro
-                continue;
+                this.cueSong(this.nextStepTime - ctx.currentTime + 0.6); // una pausa tra un disco e l'altro
+                return;
             }
             if (song.generative) this.playSoulStep(this.step, this.nextStepTime, stepDur);
             else this.playSongStep(song, this.step, this.nextStepTime, stepDur);
@@ -438,42 +465,16 @@ export class Sound {
         }
     }
 
-    /** Un passo di un brano scritto: note degli strumenti e batteria leggera. */
-    playSongStep(song, step, t, sd) {
+    /** Un passo di un brano scritto, suonato al pianoforte con piccole imprecisioni umane. */
+    playSongStep(song, step, t, stepDur) {
         if (this.muted) return;
-        const out = this.musicBus;
-        const s = step % song.loop;
-        for (const e of song.byStep.get(s) || []) {
-            const len = e.dur * sd;
-            for (const n of e.notes) this.instrument(e.inst, midi(n), len, t, out, e.notes.length);
-        }
-        if (song.drums === "rag" && s % 2 === 0) {
-            this.noise({ dur: 0.035, gain: s % 4 === 2 ? 0.05 : 0.025, type: "highpass", freq: 7000, q: 0.5, at: t, out });
-        } else if (song.drums === "march") {
-            const b = s % 16;
-            if (b === 0 || b === 8) this.tone({ from: 110, to: 45, dur: 0.2, gain: 0.35, at: t, out });
-            if (b === 4 || b === 12) this.noise({ dur: 0.1, gain: 0.09, freq: 1800, q: 0.8, at: t, out });
-            if (b % 2 === 0) this.noise({ dur: 0.03, gain: 0.025, type: "highpass", freq: 7000, q: 0.5, at: t, out });
-        }
-    }
-
-    /** Strumenti sintetizzati. */
-    instrument(kind, f, len, t, out, voices = 1) {
-        const v = 1 / Math.sqrt(voices);
-        if (kind === "piano") {
-            // Attacco netto, coda che si spegne (con un po' di risonanza come col pedale).
-            const ring = Math.min(2.2, Math.max(0.35, len * 2.5));
-            this.tone({ type: "sine", from: f, dur: ring, gain: 0.13 * v, at: t, out });
-            this.tone({ type: "triangle", from: f * 2, dur: ring * 0.35, gain: 0.025 * v, at: t, out });
-        } else if (kind === "lead") {
-            this.tone({ type: "triangle", from: f, dur: len * 0.95, gain: 0.1 * v, at: t, out });
-            this.tone({ type: "sine", from: f * 2, dur: len * 0.6, gain: 0.025 * v, at: t, out });
-        } else if (kind === "bass") {
-            this.tone({ type: "triangle", from: f, dur: Math.max(0.2, len * 1.1), gain: 0.28, at: t, out });
-        } else if (kind === "comp") {
-            this.tone({ type: "sine", from: f, dur: Math.max(0.15, len * 0.9), gain: 0.05 * v, at: t, out });
-        } else if (kind === "pad") {
-            this.tone({ type: "sine", from: f, dur: len * 1.15, gain: 0.07 * v, at: t, out });
+        for (const e of song.byStep.get(step % song.loop) || []) {
+            const chord = Math.sqrt(e.notes.length);
+            e.notes.forEach((note, i) => {
+                const at = t + i * 0.008 + rnd(0, 0.008); // accordi appena arpeggiati
+                const velocity = (e.velocity / chord ** 0.4) * rnd(0.92, 1.05);
+                this.piano.play(note, at, e.dur * stepDur, velocity, song.pedal);
+            });
         }
     }
 

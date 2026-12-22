@@ -7,14 +7,18 @@ export const AXOLOTL = {
     scale: 1.8,
     head: { size: [1.0, 0.66, 0.74], top: 0.31, bottom: 0.35, center: [0, 1.26, 0], exponent: 2.15 },
     // Colonna: [x, y, z, raggio] dal collo al bacino, con pancia leggermente in avanti.
-    spine: [[0, 1.08, -0.03, 0.15], [0, 0.93, -0.035, 0.155], [0, 0.78, -0.01, 0.195], [0, 0.52, 0.035, 0.25], [0, 0.38, 0.0, 0.215]],
+    spine: [[0, 1.08, -0.03, 0.15], [0, 0.93, -0.035, 0.155], [0, 0.78, -0.005, 0.2], [0, 0.52, 0.04, 0.265], [0, 0.38, 0.0, 0.225]],
     eye: { radius: 0.112, position: [0.31, 1.3] },
-    mouth: { width: 0.44, y: 1.16 },
+    mouth: { width: 0.6, y: 1.125 },
     gills: { x: 0.46, tiltBack: 15, lengths: [0.56, 0.6, 0.48], angles: [48, 12, -22], filaments: 44 },
-    arm: { shoulder: [0.165, 0.85, 0.03], length: 0.42, hand: 0.12, radius: [0.092, 0.038] },
+    arm: { shoulder: [0.135, 0.85, 0.0], length: 0.42, hand: 0.12, radius: [0.092, 0.038] },
     leg: { hip: [0.15, 0.29, 0.02], length: 0.25, radius: [0.112, 0.062] },
-    tail: { start: [0, 0.36, -0.06], length: 1.75, radius: [0.215, 0.012], bones: 6 },
-    fin: { startY: 0.74, maxHeight: 0.27, peakAt: 0.62 },
+    tail: { start: [0, 0.36, -0.06], length: 2.35, radius: [0.22, 0.012], bones: 6 /* nodi */, restPitch: [-0.52, -0.24, 0.0, 0.1, 0.22, 0.32],
+        // In piedi sale a S: scende dal sedere, si alza dietro la schiena e la punta si ripiega indietro.
+        standPitch: [-0.4, 0.15, 1.05, 1.75, 1.4, 0.35] },
+    fin: { startY: 0.74, maxHeight: 0.31, peakAt: 0.62 },
+    // Raggi di fusione tra le parti: più alti = attacchi più morbidi.
+    blend: { tail: 0.17, shoulder: 0.2, neck: 0.13, leg: 0.1 },
     // Perni della gerarchia (altezze da terra).
     pivots: { hips: 0.3, chest: 0.72, neck: 1.02 },
 };

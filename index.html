@@ -10,111 +10,158 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Figtree:wght@400;600;700&display=swap">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.18/dist/index.global.js"></script>
+    <!-- Tema di Tailwind: colori, caratteri e animazioni di Axl. Il resto sono classi nell'HTML. -->
+    <style type="text/tailwindcss">
+        @theme {
+            --color-ink: #f3efe9;
+            --color-soft: rgb(243 239 233 / 0.72);
+            --color-glass: rgb(52 30 24 / 0.55);
+            --color-coffee: rgb(44 25 20 / 0.92);
+            --color-line: rgb(255 232 214 / 0.18);
+            --color-wine: #3a0f19;
+            --color-pink: #ff8ea1;
+            --color-rose: #e2516c;
+            --color-orange: #e9813a;
+            --color-peach: #ffb36b;
+            --color-gold: #ffcf6b;
+            --color-mint: #7ee3c6;
+            --color-sky: #a9b6ff;
+            --font-sans: "Figtree", system-ui, sans-serif;
+            --font-display: "Fraunces", Georgia, serif;
+            --breakpoint-bar: 67.5rem; /* da qui le schede stanno ai lati della barra */
+            --animate-pop: pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+            --animate-rise: rise 1.4s ease-out forwards;
+            @keyframes pop { from { opacity: 0; transform: scale(0.96) translateY(-8px); } }
+            @keyframes rise {
+                0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+                15% { opacity: 1; transform: translate(-50%, -60%) scale(1.1); }
+                100% { opacity: 0; transform: translate(calc(-50% + var(--drift)), -260%) scale(1); }
+            }
+        }
+        /* Telefono in orizzontale: interfaccia compatta. */
+        @custom-variant flat (@media (max-height: 480px) and (orientation: landscape));
+        @layer base {
+            button { cursor: var(--cur-point, pointer); }
+            :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
+        }
+        @utility panel {
+            @apply border border-line bg-glass shadow-lg shadow-black/20 backdrop-blur-md backdrop-saturate-125;
+        }
+        @utility icon {
+            @apply size-[22px] fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round];
+        }
+    </style>
     <link rel="stylesheet" href="style.css">
     <script type="importmap">
         { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
             "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
     </script>
 </head>
-<body>
-    <canvas id="scene" aria-label="Il soggiorno di Axl, l'axolotl. Tocca il pavimento per dargli da mangiare, trascina su di lui per accarezzarlo, tocca lampade, giradischi, pouf e palla per giocare."></canvas>
-    <div class="vignette" aria-hidden="true"></div>
+<body class="fixed inset-0 overflow-hidden bg-[#efe7dc] font-sans text-ink antialiased [color-scheme:dark] [--gutter:clamp(12px,3vw,24px)] [--bar:58px] sm:[--bar:70px] flat:[--bar:54px]">
+    <canvas id="scene" class="fixed inset-0 block h-dvh w-screen touch-none" aria-label="Il soggiorno di Axl, l'axolotl. Tocca il pavimento per dargli da mangiare, trascina su di lui per accarezzarlo, tocca lampade, giradischi, divano, pouf, palla, sacco, xilofono e specchio per giocare."></canvas>
+    <div class="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_45%,transparent_55%,rgb(60_30_18/0.32)_100%)]" aria-hidden="true"></div>
 
-    <header class="hud-top">
-        <section class="card profile" aria-label="Axl">
-            <div class="name-row">
-                <h1>Axl</h1>
-                <span class="level" id="level">Lv 1</span>
+    <header class="pointer-events-none fixed inset-x-(--gutter) top-[calc(var(--gutter)+env(safe-area-inset-top))] grid grid-cols-2 items-start gap-2 bar:grid-cols-[1fr_auto_1fr] bar:gap-3 flat:grid-cols-[1fr_auto_1fr]">
+        <nav aria-label="Azioni" class="panel pointer-events-auto col-span-2 flex w-full gap-0.5 rounded-[18px] p-1 sm:w-auto sm:justify-self-center sm:gap-1.5 sm:rounded-[22px] sm:p-1.5 bar:order-2 bar:col-span-1 flat:order-2 flat:col-span-1">
+            <button type="button" data-action="food" id="btn-food" aria-haspopup="menu" aria-expanded="false" aria-controls="food-tray" aria-keyshortcuts="F" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 bg-pink text-wine hover:bg-[#ffa5b4]">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M4 14c2.5-4 4.5 2 7-1.5S15.5 9 18 12" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Verme</span>
+            </button>
+            <button type="button" data-action="lights" aria-keyshortcuts="L" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 11a7 4 0 0 1 14 0z" /><path d="M12 11v7M9 20h6" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Luci</span>
+            </button>
+            <button type="button" data-action="music" aria-keyshortcuts="D" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2" /><path d="M12 4.5a7.5 7.5 0 0 1 7 4.5" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Disco</span>
+            </button>
+            <button type="button" data-action="listen" id="btn-listen" aria-pressed="false" title="Fai sentire ad Axl la musica che hai intorno. L'audio non viene registrato né inviato." aria-keyshortcuts="S" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10 aria-pressed:bg-mint/20 aria-pressed:text-mint">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><rect x="9" y="3.5" width="6" height="10.5" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Ascolta</span>
+            </button>
+            <button type="button" data-action="album" aria-keyshortcuts="A" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.5-1 .1-2.2 1.3-2.2H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z" /><circle cx="8" cy="11" r="1.2" /><circle cx="11" cy="7.5" r="1.2" /><circle cx="15.5" cy="8.5" r="1.2" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Aspetto</span>
+            </button>
+            <button type="button" data-action="goals" aria-keyshortcuts="T" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 5.5H4.5c0 3 1.3 4.5 3.7 4.8M16 5.5h3.5c0 3-1.3 4.5-3.7 4.8M12 13v4M8.5 20h7l-1-3h-5z" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Trofei</span>
+            </button>
+            <button type="button" data-action="sound" id="btn-sound" aria-pressed="true" aria-keyshortcuts="M" class="group grid min-h-12 min-w-0 flex-1 justify-items-center gap-[3px] rounded-xl px-0.5 py-1.5 text-[0.66rem] font-semibold transition active:scale-95 sm:min-h-14 sm:min-w-16 sm:flex-none sm:rounded-2xl sm:px-2.5 sm:py-2 sm:text-xs flat:min-h-11 flat:min-w-12 hover:bg-white/10">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10v4h3l4 3V7L8 10H5z" /><path class="group-aria-[pressed=false]:opacity-20" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" /></svg>
+                <span data-label class="max-w-full truncate flat:hidden">Audio</span>
+            </button>
+        </nav>
+
+        <section aria-label="Axl" class="panel w-full rounded-2xl px-3 py-2.5 sm:max-w-[280px] sm:px-4 sm:py-3.5 bar:order-1 flat:order-1 flat:py-2">
+            <div class="flex items-baseline gap-2.5">
+                <h1 class="font-display text-2xl leading-none font-extrabold tracking-tight sm:text-[2rem]">Axl</h1>
+                <span id="level" class="rounded-full bg-pink px-2 py-0.5 text-[0.8rem] font-bold text-wine">Lv 1</span>
             </div>
-            <div class="xp" aria-label="Esperienza">
-                <div class="track"><i id="xp-bar"></i></div>
-                <span id="xp-text">0 / 100 XP</span>
+            <div aria-label="Esperienza" class="mt-1.5 grid gap-1 sm:mt-2.5">
+                <div class="h-2 overflow-hidden rounded-full bg-white/12"><i id="xp-bar" class="block h-full origin-left bg-linear-to-r from-orange to-gold transition-transform duration-500"></i></div>
+                <span id="xp-text" class="text-xs text-soft tabular-nums flat:hidden">0 / 100 XP</span>
             </div>
-            <p class="mood" id="mood" aria-live="polite">Felice</p>
-            <p class="mood-cure" id="mood-cure" hidden></p>
+            <p class="mt-1.5 flex items-center gap-1.5 text-[0.78rem] font-semibold sm:mt-2.5 sm:text-sm flat:hidden">
+                <i id="mood-dot" class="size-2 rounded-full bg-mint shadow-[0_0_10px_currentColor] data-[tone=bad]:bg-[#ff7a5c] data-[tone=gold]:bg-gold data-[tone=night]:bg-sky"></i>
+                <span id="mood" aria-live="polite">Felice</span>
+            </p>
+            <p id="mood-cure" class="mt-1 ml-3.5 text-[0.7rem] leading-snug text-gold sm:text-xs flat:hidden" hidden></p>
         </section>
 
-        <section class="card stats" aria-label="Bisogni">
-            <p class="since" id="since">Insieme da oggi</p>
-            <p class="sr-only" id="clock">Giorno 1 · 09:00</p>
-            <div class="stat">
-                <span class="stat-label">Sazietà <b id="hunger-val">70</b></span>
-                <div class="track hunger"><i id="hunger-bar"></i></div>
+        <section aria-label="Bisogni" class="panel grid w-full gap-1.5 rounded-2xl px-3 py-2.5 sm:max-w-[240px] sm:gap-2.5 sm:justify-self-end sm:px-4 sm:py-3.5 bar:order-3 flat:order-3 flat:py-2">
+            <p id="since" class="text-xs font-semibold text-gold flat:hidden">Insieme da oggi</p>
+            <p id="clock" class="sr-only">Giorno 1 · 09:00</p>
+            <div>
+                <p class="mb-1 flex justify-between text-xs text-soft">Sazietà <b id="hunger-val" class="font-semibold text-ink tabular-nums">70</b></p>
+                <div class="group h-2 overflow-hidden rounded-full bg-white/12"><i id="hunger-bar" class="block h-full origin-left bg-linear-to-r from-orange to-peach transition-transform duration-500 group-data-[low=true]:animate-pulse"></i></div>
             </div>
-            <div class="stat">
-                <span class="stat-label">Felicità <b id="happy-val">70</b></span>
-                <div class="track happy"><i id="happy-bar"></i></div>
+            <div>
+                <p class="mb-1 flex justify-between text-xs text-soft">Felicità <b id="happy-val" class="font-semibold text-ink tabular-nums">70</b></p>
+                <div class="group h-2 overflow-hidden rounded-full bg-white/12"><i id="happy-bar" class="block h-full origin-left bg-linear-to-r from-rose to-pink transition-transform duration-500 group-data-[low=true]:animate-pulse"></i></div>
             </div>
         </section>
     </header>
 
-    <div class="toasts" id="toasts" aria-live="polite"></div>
-    <div class="fx" id="fx" aria-hidden="true"></div>
-    <p class="hint" id="hint">Tocca il pavimento per dargli da mangiare · accarezzalo sulla testa · tocca lampade, giradischi, pouf e palla</p>
+    <div id="toasts" aria-live="polite" class="pointer-events-none fixed top-[calc(var(--gutter)+env(safe-area-inset-top)+var(--bar)+118px)] left-1/2 grid w-[min(340px,calc(100vw-2*var(--gutter)))] -translate-x-1/2 gap-2 bar:top-[calc(var(--gutter)+var(--bar)+10px)] flat:top-[calc(var(--gutter)+var(--bar)+10px)]"></div>
+    <div id="fx" aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden"></div>
 
-    <div class="food-tray" id="food-tray" role="menu" aria-label="Scegli il cibo" hidden>
-        <div class="tray-head">
+    <section id="welcome" aria-label="Benvenuto" class="fixed bottom-[calc(var(--gutter)+env(safe-area-inset-bottom))] left-1/2 flex w-max max-w-[min(580px,calc(100vw-2*var(--gutter)))] -translate-x-1/2 items-center gap-2.5 rounded-[18px] border border-line bg-coffee py-2.5 pr-2.5 pl-4.5 transition-[opacity,visibility] duration-500 data-gone:pointer-events-none data-gone:invisible data-gone:opacity-0 flat:py-1">
+        <p class="text-[0.92rem] leading-snug"><b id="welcome-title" class="font-display text-[1.05rem]">Ciao, io sono Axl!</b> <span id="welcome-text">Tocca il tappeto per darmi da mangiare, poi accarezzami la testa.</span></p>
+        <button type="button" data-action="dismiss" aria-label="Chiudi il messaggio" class="size-10 shrink-0 rounded-xl bg-white/10 text-xl hover:bg-white/20">×</button>
+    </section>
+
+    <div id="food-tray" role="menu" aria-label="Scegli il cibo" hidden class="fixed top-[calc(var(--gutter)+env(safe-area-inset-top)+var(--bar)+16px)] left-1/2 z-10 w-[min(480px,calc(100vw-2*var(--gutter)))] -translate-x-1/2 animate-pop rounded-[20px] border border-line bg-coffee p-1.5 shadow-2xl shadow-black/30 backdrop-blur-md">
+        <div class="flex items-center justify-between px-2 pt-1 pb-2 text-xs font-bold text-soft">
             <span>Scegli il cibo</span>
-            <span class="legend"><i class="dot hunger"></i>sazia <i class="dot happy"></i>rallegra</span>
+            <span class="flex items-center gap-1.5 font-semibold flat:hidden"><i class="size-2 rounded-full bg-peach"></i>sazia <i class="ml-1.5 size-2 rounded-full bg-pink"></i>rallegra</span>
         </div>
-        <div class="tray-grid" id="tray-grid"></div>
+        <div data-grid class="grid grid-cols-3 gap-1.5 flat:grid-cols-6"></div>
     </div>
 
-    <nav class="dock" aria-label="Azioni">
-        <button type="button" data-action="food" id="btn-food" class="primary" aria-haspopup="menu" aria-expanded="false" aria-controls="food-tray" aria-keyshortcuts="F">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c2.5-4 4.5 2 7-1.5S15.5 9 18 12" /></svg>
-            <span class="label">Verme</span>
-        </button>
-        <button type="button" data-action="lights" aria-keyshortcuts="L">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11a7 4 0 0 1 14 0z" /><path d="M12 11v7M9 20h6" /></svg>
-            <span class="label">Luci</span>
-        </button>
-        <button type="button" data-action="music" aria-keyshortcuts="D">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2" /><path d="M12 4.5a7.5 7.5 0 0 1 7 4.5" /></svg>
-            <span class="label">Disco</span>
-        </button>
-        <button type="button" data-action="album" aria-keyshortcuts="A">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.5-1 .1-2.2 1.3-2.2H17a3 3 0 0 0 3-3c0-5-3.6-9-8-9z" /><circle cx="8" cy="11" r="1.2" /><circle cx="11" cy="7.5" r="1.2" /><circle cx="15.5" cy="8.5" r="1.2" /></svg>
-            <span class="label">Aspetto</span>
-        </button>
-        <button type="button" data-action="help" class="secondary" aria-keyshortcuts="H">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9.8 9.5a2.3 2.3 0 0 1 4.4.8c0 1.6-2.2 2-2.2 3.4M12 16.6v.1" /></svg>
-            <span class="label">Aiuto</span>
-        </button>
-        <button type="button" data-action="sound" id="btn-sound" class="secondary" aria-keyshortcuts="M" aria-pressed="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 3V7L8 10H5z" /><path class="wave" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" /></svg>
-            <span class="label">Audio on</span>
-        </button>
-    </nav>
-
-    <dialog id="help" aria-labelledby="help-title">
-        <h2 id="help-title">Ciao, sono Axl</h2>
-        <p class="lead">Un axolotl: un anfibio messicano che resta "bambino" per tutta la vita, con le branchie piumate fuori dalla testa.</p>
-        <ul class="howto">
-            <li><b>Cibo</b> Scegli cosa dargli (verme, gamberetto, pesciolino, crocchetta, fragola, mirtilli) e tocca il pavimento. Ha un cibo preferito e uno che non sopporta: scoprili.</li>
-            <li><b>Coccole</b> Trascina sopra di lui. Adora le carezze sulla testa, la coda no. Occhio alla pancia.</li>
-            <li><b>Gioca</b> Tocca la palla, il pouf (ci salta sopra) e le bolle dorate. Il giradischi ha cinque dischi liberi da copyright: toccalo per cambiare disco, e Axl balla.</li>
-            <li><b>Umore</b> Può essere felice, sazio, giocherellone… oppure affamato, triste, annoiato, arrabbiato, assonnato o con il mal di pancia. Ogni umore negativo si cura in modo diverso: il suggerimento è sotto il suo nome.</li>
-            <li><b>Giorno</b> Le ore passano (un giorno dura 24 minuti): guarda l'orologio sulla parete, nella finestrella c'è il giorno. Tocca una lampada per accenderla o spegnerla; il pulsante Luci le comanda tutte insieme. La sera ha sonno: al buio va a nanna. Se lo svegli brontola.</li>
-            <li><b>Aspetto</b> Cambia il colore di Axl e guarda i traguardi.</li>
-        </ul>
-        <p class="small">I bisogni calano anche a pagina chiusa. Tasti: F cibo, 1–6 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio.</p>
-        <form method="dialog"><button class="cta" autofocus>Inizia</button></form>
-    </dialog>
-
-    <dialog id="album" aria-labelledby="album-title">
-        <div class="dialog-head">
-            <h2 id="album-title">Aspetto</h2>
-            <form method="dialog"><button class="close" aria-label="Chiudi">×</button></form>
+    <dialog id="album" aria-labelledby="album-title" class="m-auto max-h-[calc(100dvh-2*var(--gutter))] w-[min(520px,calc(100vw-2*var(--gutter)))] overflow-auto rounded-3xl border border-line bg-coffee p-5 text-ink shadow-2xl backdrop:bg-[#28140c]/45 open:animate-pop sm:p-7">
+        <div class="flex items-center justify-between">
+            <h2 id="album-title" class="font-display text-2xl font-extrabold sm:text-[2rem]">Aspetto</h2>
+            <form method="dialog"><button aria-label="Chiudi" class="size-10 rounded-xl bg-white/10 text-xl hover:bg-white/20">×</button></form>
         </div>
-        <h3>Colore</h3>
-        <div class="morph-grid" id="morph-grid"></div>
-        <h3>Traguardi</h3>
-        <ul class="achievements" id="achievement-list"></ul>
-        <p class="small"><button type="button" class="link" data-action="reset">Ricomincia da capo</button></p>
+        <h3 class="mt-5 mb-2.5 text-[0.8rem] tracking-widest text-soft uppercase">Colore</h3>
+        <div id="morph-grid" class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2"></div>
+        <h3 class="mt-5 mb-2.5 text-[0.8rem] tracking-widest text-soft uppercase">Travestimenti</h3>
+        <div id="costume-grid" class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2"></div>
+        <button type="button" data-action="reset" class="mt-5 text-[0.8rem] text-pink underline">Ricomincia da capo</button>
     </dialog>
 
-    <div class="fallback" id="fallback" hidden>
+    <dialog id="goals" aria-labelledby="goals-title" class="m-auto max-h-[calc(100dvh-2*var(--gutter))] w-[min(520px,calc(100vw-2*var(--gutter)))] overflow-auto rounded-3xl border border-line bg-coffee p-5 text-ink shadow-2xl backdrop:bg-[#28140c]/45 open:animate-pop sm:p-7">
+        <div class="flex items-center justify-between">
+            <h2 id="goals-title" class="font-display text-2xl font-extrabold sm:text-[2rem]">Traguardi</h2>
+            <form method="dialog"><button aria-label="Chiudi" class="size-10 rounded-xl bg-white/10 text-xl hover:bg-white/20">×</button></form>
+        </div>
+        <p id="achievement-count" class="mt-1 mb-4 text-soft"></p>
+        <ul id="achievement-list" class="grid gap-1.5"></ul>
+    </dialog>
+
+    <div id="fallback" hidden class="fixed inset-0 grid place-items-center bg-[#3a2219] p-6 text-center">
         <p>Il tuo browser non supporta WebGL: Axl non riesce a entrare in casa. Prova con un browser aggiornato.</p>
     </div>
 

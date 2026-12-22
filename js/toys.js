@@ -1,4 +1,4 @@
-// Cibi e giocattoli: oggetti procedurali in scala con Axl (1 unità della stanza = 25 cm).
+// Cibi e palla: oggetti procedurali in scala con Axl (1 unità della stanza = 25 cm).
 // Ogni cibo è un gruppo con userData.lift = distanza dal suolo del suo centro.
 import * as THREE from "three";
 
@@ -256,7 +256,7 @@ function blueberries() {
 const MAKERS = { verme: worm, gamberetto: shrimp, pesciolino: fish, crocchetta: pellets, fragola: strawberry, mirtilli: blueberries };
 
 /** Tutti i cibi sono ingranditi: si vedono bene anche tra le mani di Axl. */
-export const FOOD_SCALE = 1.6;
+const FOOD_SCALE = 1.6;
 
 export function createFood(kind) {
     const g = (MAKERS[kind] || worm)();

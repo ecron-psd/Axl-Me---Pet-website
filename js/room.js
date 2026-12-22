@@ -1,18 +1,19 @@
 // Soggiorno pop anni '70: pareti bianche, parquet caldo, tappeto shaggy a scacchi,
 // divano blu cobalto, poltrona cromata, lampade a fungo, luce del sole dalla finestra.
-// Interfaccia usata da main.js: group, floorAt, bounds, setHour, update, contactShadow,
-// interactive (oggetti cliccabili: lampade, giradischi, pouf), toggleLights, setMusic, pouf.
+// Usata da main.js e behavior.js: floorAt, bounds, setHour, update, interactive (oggetti cliccabili),
+// solids (ingombri), pouf, sofa, mirror, toggleLights, setMusic.
 // Scala: 1 unità = 25 cm.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { shared } from "./shaders.js";
 import { createSoftSprite } from "./textures.js";
 import {
     createParquetMaps, createRugMaps, createBoucleNormal, createVelvetNormal, createCheckerTexture,
     createPosterTexture, createMonsteraTexture, createPothosTexture, createContactShadowTexture, createRecordLabel,
 } from "./room-textures.js";
 import { mulberry32 } from "./noise.js";
+import { Solids, box, cylinder } from "./solids.js";
+import { Mirror } from "./mirror.js";
 
 export const FLOOR_Y = -2.3;
 const F = FLOOR_Y;
@@ -90,11 +91,11 @@ export class Room {
         this.shadowTex = createContactShadowTexture();
         this.glowTex = createSoftSprite();
 
-        // Fuori dall'acqua: niente caustiche.
-        shared.uCausticStrength.value = 0;
         scene.fog = null;
         scene.background = new THREE.Color("#efe7dc");
 
+        this.solids = new Solids();
+        this.solids.floor = F;
         this.buildMaterials();
         this.buildLights();
         this.buildEnvMap(renderer);
@@ -112,7 +113,6 @@ export class Room {
         this.buildMonstera();
         this.buildPouf();
         this.buildClock();
-        this.buildFigurines();
         this.buildDust();
     }
 
@@ -473,6 +473,18 @@ export class Room {
         g.add(p1, p2);
         g.position.set(-1.4, F, WALL_Z + 2.15);
         this.group.add(g);
+        this.clickable(g, "sofa");
+        // Posto di Axl: centro e altezza della seduta, bordo davanti, inizio dello schienale.
+        this.sofa = { x: -1.4, z: g.position.z + 0.85, top: F + 1.52, front: g.position.z + 1.9, back: g.position.z - 0.55 };
+        const { x, z } = g.position;
+        this.solids.add(
+            box(x, F + 0.74, z + 0.2, [3.6, 0.74, 1.7], 0, "seduta"),
+            box(x, F + 1.5, z - 1.2, [3.6, 1.45, 0.75], 0, "schienale"),
+            box(x - 3.85, F + 0.95, z, [0.68, 0.95, 1.8], 0, "bracciolo"),
+            box(x + 3.85, F + 0.95, z, [0.68, 0.95, 1.8], 0, "bracciolo"),
+            box(x - 2.3, F + 2.1, z - 0.4, [0.75, 0.7, 0.3], 0.25, "cuscino"),
+            box(x + 2.5, F + 2.05, z - 0.35, [0.75, 0.7, 0.3], -0.3, "cuscino"),
+        );
         this.groundShadow(-1.4, WALL_Z + 2.15, 10, 4.6, 0, 0.9);
     }
 
@@ -511,10 +523,11 @@ export class Room {
         for (const [x, z] of [[-1.55, -1.45], [1.55, -1.45], [-1.55, 1.45], [1.55, 1.45]]) {
             tube(V(x, 0.05, z), V(x, 1.9, z));
         }
-        g.position.set(7.4, F, -3.6);
+        g.position.set(8.2, F, -4.0);
         g.rotation.y = -0.75;
         this.group.add(g);
-        this.groundShadow(7.4, -3.6, 4.2, 4.2, 0.75, 0.75);
+        this.solids.add(box(8.2, F + 1.2, -4.0, [1.65, 1.2, 1.5], -0.75, "poltrona"));
+        this.groundShadow(8.2, -4.0, 4.2, 4.2, 0.75, 0.75);
     }
 
     // --- Tavolino in vetro e acciaio, con vaso a scacchi ------------------------
@@ -561,7 +574,7 @@ export class Room {
             head.position.set(0.3 + dx + tilt * 1.4, 2.9 + h, -0.1);
             g.add(head);
         }
-        g.position.set(4.6, F, -4.9);
+        g.position.set(4.55, F, -5.2);
         this.group.add(g);
         this.groundShadow(4.6, -4.9, 3.0, 3.0, 0, 0.5);
     }
@@ -628,8 +641,9 @@ export class Room {
         this.groundShadow(-6.6, -5.4, 2.2, 2.2, 0, 0.6);
         this.mushroomLamp("#ffc21f", 1.05, -6.6, F + 2.11, -5.4, true);
         // Lampada rosa a terra, sul lato.
-        this.mushroomLamp("#ff8db7", 1.45, -6.4, F, -1.4, false);
-        this.groundShadow(-6.4, -1.4, 1.8, 1.8, 0, 0.6);
+        this.mushroomLamp("#ff8db7", 1.45, -6.6, F, -3.2, false);
+        this.solids.add(cylinder(-6.6, -5.4, 0.98, F, F + 3.7, "tavolino"), cylinder(-6.6, -3.2, 1.0, F, F + 2.2, "lampada"));
+        this.groundShadow(-6.6, -3.2, 1.8, 1.8, 0, 0.6);
     }
 
     // --- Scaffale metallico con dischi e giradischi -----------------------------
@@ -835,34 +849,13 @@ export class Room {
         this.clickable(lantern, "lamp", lanternId);
     }
 
-    // --- Specchio ondulato blu --------------------------------------------------
+    // --- Specchio ondulato blu, appoggiato accanto alla poltrona ------------------
     buildMirror() {
-        const outline = (scale) => {
-            const s = new THREE.Shape();
-            const N = 160;
-            for (let i = 0; i <= N; i++) {
-                const a = (i / N) * Math.PI * 2;
-                const r = scale * (1 + 0.055 * Math.sin(a * 7));
-                const x = Math.cos(a) * 1.25 * r;
-                const y = Math.sin(a) * 1.75 * r;
-                if (i === 0) s.moveTo(x, y);
-                else s.lineTo(x, y);
-            }
-            return s;
-        };
-        const frameShape = outline(1);
-        frameShape.holes.push(outline(0.8));
-        const frame = new THREE.Mesh(
-            new THREE.ExtrudeGeometry(frameShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 8, curveSegments: 4 }),
-            new THREE.MeshPhysicalMaterial({ color: "#3d6ff0", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
-        );
-        const glass = new THREE.Mesh(new THREE.ShapeGeometry(outline(0.82)), new THREE.MeshStandardMaterial({ color: "#dfe6ee", metalness: 1, roughness: 0.03 }));
-        glass.position.z = 0.04;
-        const g = new THREE.Group();
-        g.add(frame, glass);
-        frame.castShadow = true;
-        g.position.set(6.4, F + 6.6, WALL_Z + 0.02);
-        this.group.add(g);
+        this.mirror = new Mirror({ x: 6.05, z: -3.2, yaw: -0.8, floor: F, low: this.low });
+        this.group.add(this.mirror.object);
+        this.clickable(this.mirror.object, "mirror");
+        this.solids.add(this.mirror.solid);
+        this.groundShadow(this.mirror.x, this.mirror.z - 0.1, 2.6, 0.9, -this.mirror.yaw, 0.7);
     }
 
     // --- Poster -----------------------------------------------------------------
@@ -925,90 +918,6 @@ export class Room {
         g.position.set(-10.1, F, -6.4);
         this.group.add(g);
         this.groundShadow(-10.1, -6.4, 2.4, 2.4, 0, 0.7);
-    }
-
-    // --- Pupazzetti in vinile (personaggi originali) sul tavolino di vetro --------------
-    buildFigurines() {
-        const gloss = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-        const ink = new THREE.MeshBasicMaterial({ color: "#1a181c" });
-        const ball = (r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
-            const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), mat);
-            m.position.set(x, y, z);
-            m.scale.set(sx, sy, sz);
-            m.castShadow = true;
-            return m;
-        };
-        const eyes = (g, y, z, gap, r = 0.022) => {
-            for (const s of [-1, 1]) g.add(ball(r, ink, s * gap, y, z));
-        };
-        const makers = {
-            // Gnocco: fagiolo color panna con il berretto blu e il pompon.
-            gnocco: () => {
-                const g = new THREE.Group();
-                g.add(ball(0.17, gloss("#f6ead8"), 0, 0.2, 0, 1, 1.15, 0.95));
-                const hat = new THREE.Mesh(new THREE.SphereGeometry(0.155, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), gloss("#2448d0"));
-                hat.position.y = 0.3;
-                hat.scale.set(1.02, 0.75, 1.02);
-                const brim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 12, 40), gloss("#ffc21f"));
-                brim.rotation.x = Math.PI / 2;
-                brim.position.y = 0.3;
-                g.add(hat, brim, ball(0.04, gloss("#ff7a1a"), 0, 0.43, 0));
-                eyes(g, 0.24, 0.155, 0.055);
-                g.add(ball(0.03, gloss("#ff8db7"), 0.1, 0.18, 0.13, 1, 0.6, 0.4), ball(0.03, gloss("#ff8db7"), -0.1, 0.18, 0.13, 1, 0.6, 0.4));
-                return g;
-            },
-            // Rocco: uccellino giallo a pera, becco arancio e ciuffo.
-            rocco: () => {
-                const g = new THREE.Group();
-                g.add(ball(0.15, gloss("#ffc21f"), 0, 0.16, 0, 1, 1.1, 1));
-                g.add(ball(0.11, gloss("#ffc21f"), 0, 0.34, 0.01));
-                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 20), gloss("#ff7a1a"));
-                beak.rotation.x = Math.PI / 2;
-                beak.position.set(0, 0.33, 0.13);
-                g.add(beak);
-                for (const s of [-1, 0, 1]) g.add(ball(0.022, gloss("#e8432e"), s * 0.03, 0.46, -0.01, 1, 1.8, 1));
-                for (const s of [-1, 1]) g.add(ball(0.06, gloss("#f0a81a"), s * 0.15, 0.16, 0, 0.5, 1, 1));
-                eyes(g, 0.37, 0.095, 0.045, 0.018);
-                return g;
-            },
-            // Lino: omino-fungo con il cappello rosso a pois.
-            lino: () => {
-                const g = new THREE.Group();
-                const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.14, 8, 24), gloss("#f7f1e6"));
-                body.position.y = 0.16;
-                body.castShadow = true;
-                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), gloss("#d5241c"));
-                cap.position.y = 0.3;
-                cap.scale.set(1, 0.7, 1);
-                cap.castShadow = true;
-                g.add(body, cap);
-                [[0, 0.41, 0.03], [0.1, 0.36, 0.08], [-0.1, 0.36, 0.07], [0.05, 0.37, -0.1], [-0.08, 0.37, -0.08]].forEach(([x, y, z]) =>
-                    g.add(ball(0.025, gloss("#ffffff"), x, y, z, 1, 0.5, 1)));
-                eyes(g, 0.2, 0.085, 0.035, 0.016);
-                return g;
-            },
-        };
-        // Sul piano del tavolino di vetro (centro 4.6, -4.9), accanto al vaso.
-        const spots = [["gnocco", -0.75, 0.35, 0.5], ["rocco", -0.25, 0.75, -0.2], ["lino", 0.45, 0.65, -0.6]];
-        this.figures = spots.map(([name, dx, dz, rot], i) => {
-            const g = makers[name]();
-            g.position.set(4.6 + dx, F + 1.655, -4.9 + dz);
-            g.rotation.y = rot;
-            this.group.add(g);
-            this.clickable(g, "figure");
-            g.traverse((o) => {
-                o.userData.figure = i;
-            });
-            return { g, name: name[0].toUpperCase() + name.slice(1), wobble: 0, rot };
-        });
-    }
-
-    /** Un pupazzetto toccato: dondola e saltella. Restituisce il suo nome. */
-    pokeFigure(i) {
-        const f = this.figures[i];
-        if (!f) return "";
-        f.wobble = 1;
-        return f.name;
     }
 
     // --- Orologio da parete anni '70: segna l'ora del gioco ---------------------------
@@ -1113,7 +1022,7 @@ export class Room {
         });
         const pouf = shadowed(new THREE.Mesh(new THREE.LatheGeometry(pts, 72), mat));
         // Sul bordo del tappeto, in vista: Axl ci salta sopra.
-        const px = -3.3;
+        const px = -2.85;
         const pz = -1.2;
         const base = this.floorAt(px, pz);
         pouf.position.set(px, base, pz);
@@ -1145,7 +1054,7 @@ export class Room {
     /** Area calpestabile per Axl (sul tappeto e attorno), dati i limiti visibili della camera. */
     bounds(halfWidth) {
         const w = Math.max(0.8, Math.min(halfWidth - 2.1, 4.0));
-        return { minX: -w, maxX: w, minY: F, maxY: F + 4, minZ: -2.4, maxZ: 2.2 };
+        return { minX: -w, maxX: w, minY: F, maxY: F + 4, minZ: -1.6, maxZ: 2.0 };
     }
 
     update(dt, time, motion) {
@@ -1162,14 +1071,6 @@ export class Room {
         this.record.rotation.y -= dt * this.spin;
         this.armAngle += ((this.music ? -0.28 : 0.35) - this.armAngle) * Math.min(1, dt * 3);
         this.tonearm.rotation.y = this.armAngle;
-        // Pupazzetti toccati: dondolano e saltellano, poi si fermano.
-        for (const f of this.figures) {
-            if (f.wobble <= 0.001) continue;
-            f.wobble *= Math.exp(-dt * 2.5);
-            f.g.rotation.z = Math.sin(time * 18) * 0.25 * f.wobble;
-            f.g.rotation.y = f.rot + Math.sin(time * 9) * 0.3 * f.wobble;
-            f.g.position.y = F + 1.655 + Math.abs(Math.sin(time * 12)) * 0.08 * f.wobble;
-        }
         // Il pouf si schiaccia quando Axl ci salta sopra.
         const p = this.pouf;
         p.squash *= Math.exp(-dt * 6);

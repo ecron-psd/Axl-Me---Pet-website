@@ -14,3 +14,20 @@ proporre interazioni con la stanza (l'idea è simile a poke io e te, proponi qua
 
 
 Aggiungi un ciclo giornaliero che fa avanzare le ore del giorno progressivamente.
+
+
+
+## Fixes numero 2
+
+Quando gioca con la palla la palla si incastra nell'angolo in cui viene cliccata e il eprsonaggio rimane fermo
+
+Le componenti poligonali di axl si sovrappongono quando si muove e sono trasparenti (da correggere la sovrapposizione, la trasparenza valutare se da tenere o meno)
+
+Aggiungere altre cose con cui farlo giocare - sacco da boxe, 
+
+aggiungere travestimenti selezionabili
+
+Fai scendere leggermente piu velocemente la fame
+
+Rendi la musica classica effettivamente suonata da un piano
+

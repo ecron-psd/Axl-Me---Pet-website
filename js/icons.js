@@ -7,7 +7,7 @@ const rope = (d, color, w = 3.4) =>
     `<path d="${d}" fill="none" stroke="${L}" stroke-width="${w + 2}" stroke-linecap="round" stroke-linejoin="round"/>` +
     `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 
-const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="food-icon">${body}</svg>`;
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="size-[30px]">${body}</svg>`;
 
 export const FOOD_ICONS = {
     verme: svg(rope("M4 15c2.4-4 4.6 1.6 7.2-1.6S15.8 9.4 19.6 12", "#ef6a70") +

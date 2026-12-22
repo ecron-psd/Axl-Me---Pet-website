@@ -10,42 +10,32 @@ Un piccolo tamagotchi nel browser: Axl, un axolotl 3D in stile cartone, vive in 
 
 | File | Contenuto |
 |---|---|
-| `index.html` | Pagina, HUD (profilo, umore e cura, bisogni), scelta del cibo, dock delle azioni, dialoghi (aiuto, aspetto) |
-| `style.css` | Stile dell'interfaccia (vetro color caffè, toni caldi), responsive |
-| `js/main.js` | Renderer, camera, input e zone delle carezze, comportamento di Axl (compiti: mangiare, palla, pouf, passeggiata, ballo, sonno), cibo, palla, bolle, orologio di gioco, ciclo principale |
-| `js/character.js` | **Misure e colori di Axl** in un solo oggetto (`AXOLOTL`) e varianti di colore (`MORPHS`), dalla scheda `AXOLOTL_CHARACTER.md` |
-| `js/organic.js` | **Pelle unica di Axl**: fusione morbida dei volumi e trasformazione in una sola superficie |
-| `js/axolotl.js` | Modello procedurale di Axl, rig (17 ossa, IK a due ossa per le braccia), volumi invisibili per carezze e clic, pose, gesti, facce degli umori |
-| `js/toys.js` | Cibi (verme, gamberetto, pesciolino, crocchette, fragola, mirtilli; ingranditi di 1,6×) e palla da spiaggia |
-| `js/cursors.js` | Cursori a manina (SVG generati): mano che indica o mano aperta, con un distintivo per l'azione |
-| `js/icons.js` | Icone a colori dei cibi per il selettore e il dock |
-| `js/songs.js` | I dischi del giradischi: brani di pubblico dominio scritti nota per nota, più un brano originale |
-| `js/room.js` | La stanza: arredi, luci, finestra, lampade, ciclo giorno/notte, oggetti cliccabili (lampade, giradischi, pouf, orologio da parete). Espone `floorAt`, `bounds`, `setHour`, `setClock`, `update`, `contactShadow`, `interactive`, `toggleLamp`, `toggleLights`, `setMusic`, `pouf` |
-| `js/room-textures.js` | Texture procedurali della stanza: parquet, tappeto shaggy, bouclé, velluto, scacchi, poster, foglie, dischi |
-| `js/textures.js` | Funzioni di base per le texture e sprite morbido |
-| `js/shaders.js` | Uniform condivise (tempo) ed estensioni dei materiali dell'acquario (non più usate da Axl) |
-| `js/game.js` | Stato in stile tamagotchi: bisogni, stati d'animo e cure, cibi e gusti, orologio, esperienza, traguardi, salvataggio, HUD |
-| `js/audio.js` | Suoni sintetizzati (Web Audio): le 7 pernacchie, lettore dei dischi, effetti |
-| `js/noise.js` | Rumore procedurale |
+| `index.html` | Pagina e interfaccia, con le classi di **Tailwind**; colori e font sono nel tema in cima al file |
+| `style.css` | Solo ciò che non è interfaccia: cursore della scena, attesa del caricamento, movimento ridotto |
+| `js/main.js` | Renderer, camera, orologio, ciclo principale; crea gli oggetti e li mette in comune |
+| **Axl** | |
+| `js/character.js` | Misure e colori, dalla scheda `AXOLOTL_CHARACTER.md` |
+| `js/axolotl.js`, `js/axolotl-parts.js` | Pelle, ossa, animazione, contatti; mani, piedi, branchie, materiali |
+| `js/head-surface.js`, `js/body-surface.js`, `js/organic.js` | Superfici del corpo e loro fusione in una pelle unica |
+| `js/poses.js`, `js/springs.js` | Pose, umori, gesti e balli; molle |
+| `js/garments.js`, `js/costumes.js` | Pezzi di sartoria e i sei costumi |
+| `js/behavior.js`, `js/navigation.js`, `js/solids.js` | Che cosa fa Axl, che strada prende, ingombri dei mobili |
+| **Stanza e giochi** | |
+| `js/room.js`, `js/room-textures.js`, `js/textures.js`, `js/mirror.js` | Arredi, luci, giorno e notte; texture; specchio |
+| `js/playthings.js`, `js/toys.js`, `js/foods.js`, `js/effects.js` | Palla, sacco, xilofono; forme dei cibi; cibo a terra; bolle e nuvolette |
+| **Suono** | |
+| `js/audio.js`, `js/songs.js`, `js/piano.js`, `js/piano-voice.js` | Effetti e giradischi, brani, pianoforte (le note si calcolano in un worker) |
+| `js/listener.js`, `js/listener-worklet.js` | Microfono: riconosce la musica e ne segue il tempo |
+| **Gioco e interfaccia** | |
+| `js/game.js` | Bisogni, umori, cibi, traguardi, salvataggio |
+| `js/ui.js`, `js/input.js`, `js/interactions.js`, `js/cursors.js`, `js/icons.js` | Pulsanti e tastiera, puntatore, effetti dei tocchi, cursori, icone |
+| `js/testing.js`, `js/noise.js` | Parametri di prova; funzioni matematiche |
 
 ## La mascotte
 
 Axl (fino al 22 dicembre si chiamava Mochi) è un axolotl (*Ambystoma mexicanum*) disegnato come un personaggio da cartone. Segue la scheda **`AXOLOTL_CHARACTER.md`**: misure, colori e gesti vengono da lì e vivono in `js/character.js`.
 
-**Aspetto**
-- Testa, collo, spalle, zampe e coda sono **una sola pelle continua**. Testone più largo che alto, guance piene, muso tondo, collo corto. Sta su due zampe con la base della coda come terzo appoggio. 4 dita affusolate alle mani, 5 ai piedi.
-- Occhi molto distanti con pupilla, iride viola, anello palpebrale e due riflessi uguali; si chiudono ad arco (∩ felice, ∪ nel sonno).
-- Bocca a onda proiettata sul muso: sorride a riposo, si rovescia nel broncio, aperta è un fagiolo scuro con la lingua tonda.
-- Tre branchie per lato a piuma (stelo ad arco e 44 filamenti sottili, 24 in qualità bassa), coda a S avvolta da una pinna a raggi che nasce sulla schiena.
-- Pelle umida con sfumature crema → rosa alle estremità, luce diffusa nelle ombre e bordo luminoso lilla. Niente texture, contorni, denti o pattern.
-- Scala nella stanza: 1 unità del personaggio = 1,8 unità della stanza (Axl è alto circa 71 cm).
-- Colori (pannello **Aspetto**): leucistico, selvatico, dorato albino, rame, melanico, GFP fluorescente.
-
-**Pose e gesti**
-- Pose: in piedi (peso su un lato che cambia), seduto a terra con le gambe avanti (giù di morale), raggomitolato a dormire.
-- Cammina ondeggiando sulle zampette; balla a tempo di musica.
-- Gesti: saluto, mani sulle guance, gioia (saltello), timidezza, curiosità, broncio, "no" con la testa, sbadiglio con stiracchiata, sospiro, pestone, calcio, mangiare (si china, raccoglie il boccone con le mani, lo porta alla bocca e mastica).
-- Principi: parte il corpo e le estremità seguono in ritardo; branchie alte = gioia, basse e indietro = tristezza, tremolanti = curiosità; occhi e testa seguono il puntatore.
+Aspetto, pose, gesti, costumi e regole di movimento sono descritti lì. In breve: pelle unica color crema, sei branchie a piuma, coda a S verticale, spalle morbide, mani che si chiudono a pugno. **Le pose le sceglie Axl in base all'umore**: non c'è un menu per comandarle.
 
 ## Gioco (stile tamagotchi, con un tocco di Pokémon-io-e-te)
 
@@ -77,10 +67,16 @@ Stati positivi: Al settimo cielo, Felice, Sazio, Tranquillo. Emozioni passeggere
   - Dischi, tutti liberi da copyright: *Soggiorno Soul* (brano originale generativo), *The Entertainer* (Scott Joplin, 1902), *Inno alla gioia* (Beethoven, 1824), *Per Elisa* (Beethoven, 1810 circa), *Gymnopédie n. 1* (Erik Satie, 1888). Le composizioni sono di pubblico dominio e le suona il sintetizzatore del gioco: non ci sono registrazioni né file audio.
 - **Lampade**: ogni lampada (le tre a fungo, quella ad arco, la lanterna) si accende e si spegne per conto suo quando la tocchi; il pulsante **Luci** le comanda tutte insieme. La sera, quando sono tutte spente, Axl va a nanna; accenderne una mentre dorme lo sveglia arrabbiato.
 - **Orologio da parete**: toccalo per vedere la data vera di oggi (anche nella finestrella, per qualche secondo).
-- **Pupazzetti**: tre personaggi originali in vinile sul tavolino di vetro (Gnocco, Rocco, Lino); toccandoli dondolano e Axl si incuriosisce.
+- **Divano**: Axl ci sale da solo o toccandolo. Si siede, si distende a pancia in giù o su un fianco.
+- **Sacco da boxe**: chiude le mani a pugno e lo colpisce; sfoga la rabbia.
+- **Xilofono**: a sinistra del pouf; suona una melodia barra per barra. Toccando una barra suona quella nota.
+- **Specchio**: appoggiato accanto alla poltrona, riflette davvero la stanza. Axl ci si guarda e fa le smorfie.
+- **Microfono** (pulsante **Ascolta**): se sente musica con un ritmo regolare Axl balla a tempo. L'audio si analizza solo nel browser: non viene registrato né inviato.
 - **Bolle dorate**: ogni tanto ne sale una, si scoppia toccandola.
 
-**Progressione**: esperienza e livelli; 12 traguardi (primo pasto, buona forchetta, buongustaio, coccolone, acchiappabolle, calciatore, trampolino, ballerino, sogni d'oro, stilista, cresce in fretta, pancia sensibile).
+**Progressione**: esperienza, livelli e 17 traguardi. Nel pannello **Trofei** quelli ancora da ottenere hanno il lucchetto e il testo sfocato.
+
+**Benvenuto**: al primo avvio un breve messaggio in basso suggerisce due cose da provare. Sparisce da solo appena si gioca.
 
 ## Ambientazione: il soggiorno
 
@@ -92,7 +88,7 @@ Stanza pulita e colorata, in stile design anni '70 / pop (scala: 1 unità = 25 c
 - Tavolino rosso a molla con lampada a fungo gialla; lampada a fungo rosa a terra; lampada arancio sullo scaffale.
 - Scaffale metallico con dischi, giradischi funzionante e pothos ricadente.
 - Lampada ad arco cromata con base bianca, lanterna di carta sferica appesa.
-- Specchio ondulato blu, due poster grafici senza scritte, monstera in vaso di terracotta.
+- Specchio ondulato blu appoggiato accanto alla poltrona, sacco da boxe, xilofono, due poster grafici senza scritte, monstera in vaso di terracotta.
 - Orologio da parete anni '70 (cornice arancio, tacche blu, lancette nere) che segna l'ora del gioco, con il numero del giorno in una finestrella.
 - Pouf bouclé sul bordo del tappeto (in vista, per i salti di Axl) e palla da spiaggia a spicchi.
 - Luce del sole dalla portafinestra a sinistra, con l'ombra degli infissi sul pavimento; pulviscolo nel raggio di sole; ombre morbide di contatto.
@@ -104,19 +100,22 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 - **Sera**: le lampade si accendono da sole (si possono spegnere o accendere a mano; al mattino tornano automatiche).
 - **Notte**: luce fredda della luna; dalle 23 alle 6 le lampade restano basse tranne la lanterna.
 - **Sonno**: dalle 21:30 Axl è assonnato. Con tutte le luci spente va a nanna; se nessuno lo fa crolla da solo alle 23:30. Alle 7 si sveglia di buonumore. Se lo si sveglia prima brontola e resta sveglio 40 s.
+- **Dove dorme**: sul divano, a pancia in giù con le mani sulla seduta. In una notte perde circa 25 punti di sazietà: al mattino ha fame.
 
 ## Tecnologie
 
 - HTML, CSS e JavaScript senza processo di build, pubblicabile così com'è su GitHub Pages.
 - **Three.js** `0.160.0` da CDN (import map). In questa versione `scene.environmentIntensity` non esiste (vedi `room.js`, `envFor`) e non c'è `NeutralToneMapping` consigliato dalla scheda: si usa `ACESFilmicToneMapping`.
+- **Tailwind CSS** `4.1.18` dal CDN, versione per browser: niente build. Per un sito molto visitato converrebbe generare il CSS una volta sola con la CLI.
 - Font: Fraunces (titoli) e Figtree (interfaccia).
 
 ## Requisiti di base
 
 - In alto a destra, sopra sazietà e felicità, c'è la data d'inizio della partita ("Insieme dal …").
+- Il menu è una barra in alto, al centro; profilo e bisogni stanno ai lati. Axl resta sempre libero.
 - La camera segue un po' Axl: si sposta di lato e avanti/indietro con lui, con un leggero ritardo.
 - Il titolo della scheda del browser è **Axl & Me**.
-- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio).
+- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, S ascolta, A aspetto, T trofei, M audio).
 - Rispetta la riduzione delle animazioni del sistema.
 - Qualità adattiva: meno dettagli su telefono, risoluzione ridotta se i fotogrammi calano.
 
@@ -124,13 +123,13 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 
 | Parametro | Effetto |
 |---|---|
-| `?skipintro` | Salta il dialogo iniziale |
+| `?skipintro` | Nasconde il messaggio di benvenuto |
 | `?q=low` / `?q=high` | Forza la qualità |
 | `?hour=21.5` | Fissa l'ora del giorno |
 | `?daylen=120` | Un giorno intero dura 120 secondi (parte da `hour`, se c'è) |
-| `?act=feed:gamberetto,pouf,ball,music,next,lights,lamp:0,tray,album,head,belly,tail` | Azioni eseguite all'avvio (`next` = disco successivo, `lamp:N` = una sola lampada) |
+| `?act=feed:gamberetto,pouf,sofa,bag,xylo,mirror,ball,music,next,lights,lamp:0,tray,album,head,belly,tail` | Azioni eseguite all'avvio (`next` = disco successivo, `lamp:N` = una sola lampada) |
 | `?cam=close` / `?cam=side` | Inquadrature ravvicinate |
-| `?pose=stand\|sit\|sleep&mood=angry&g=wave` | Blocca Axl in una posa, con un umore e un gesto |
+| `?pose=stand\|sit\|lie\|back\|prone\|stretch\|sleep&mood=angry&g=wave` | Blocca Axl in una posa, con un umore e un gesto |
 | `?warm=4` | Simula 4 secondi prima del primo fotogramma (utile per gli screenshot headless) |
 | `?debug` | Espone `window.__axo` (`step(n)`, stato di gioco, Axl, cervello, azioni) |
 
@@ -171,13 +170,20 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 3. **Pupazzetti originali** sul tavolino (al posto di personaggi di serie esistenti, che hanno i diritti).
 4. **Camera che segue Axl**, **data vera sull'orologio** al tocco, **data d'inizio** nell'HUD, titolo **Axl & Me**.
 
+**22 dicembre 2026, quinta parte**
+1. **Interfaccia riscritta con Tailwind**, barra in alto, benvenuto breve, trofei bloccati.
+2. **Corpo**: coda a S verticale, spalle interne e morbide, mani in un pezzo solo con pugno e palmo, molle.
+3. **Pose secondo l'umore**; divano, sacco, xilofono, specchio; sonno sul divano e fame notturna.
+4. **Contatti**: Axl non attraversa sé stesso né i mobili.
+5. **Costumi completi**, **pianoforte** realistico, **microfono**.
+6. Tolti i pupazzetti e gli shader dell'acquario; codice diviso in moduli piccoli.
+
 ## Prossimi passi
 
 1. **[DA DEFINIRE]** Pubblicazione su GitHub Pages (gestita a parte, in attesa del repository).
 2. **[DA DEFINIRE]** Pubblico e uso del sito oltre al gioco.
 3. Migliorie proposte (da scegliere):
-   - Altre interazioni nella stanza: aprire la finestra, specchio in cui Axl si guarda, divano su cui fare un pisolino.
+   - Altre interazioni nella stanza: aprire la finestra, cuscini da lanciare.
    - Minigiochi brevi (indovina sotto quale cuscino, acchiappa le bolle a tempo).
    - Una terza necessità (pulizia o energia) con il suo stato d'animo e la sua cura.
    - Notifiche o promemoria ("Axl ha fame") con un manifest PWA.
-   - Accessori sbloccabili (cappellini, papillon) nel pannello Aspetto.
