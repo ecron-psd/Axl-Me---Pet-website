@@ -1,6 +1,7 @@
 // Cibo nella stanza: cade dall'alto, rimbalza, resta a terra finché Axl non lo raccoglie o svanisce.
 import * as THREE from "three";
 import { createFood } from "./toys.js";
+import { TAU } from "./noise.js";
 
 const MAX_ON_FLOOR = 5;
 const REST_SECONDS = 30;
@@ -15,7 +16,7 @@ export class Foods {
     spawn(kind, pos) {
         const obj = createFood(kind);
         obj.position.copy(pos);
-        obj.rotation.y = Math.random() * Math.PI * 2;
+        obj.rotation.y = Math.random() * TAU;
         this.scene.add(obj);
         this.items.push({ kind, obj, fallSpeed: 0, bounced: false, resting: false, restTime: 0, seed: Math.random() * 10, claimed: false });
         if (this.items.length > MAX_ON_FLOOR) this.remove(this.items.find((f) => !f.claimed));

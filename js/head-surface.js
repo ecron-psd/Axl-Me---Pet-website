@@ -1,13 +1,12 @@
 // Superficie della testa di Axl, in coordinate locali della testa (origine al centro).
 // Una sola descrizione, usata da pelle, occhi, bocca, abiti e controllo delle mani.
 import { AXOLOTL as A } from "./character.js";
-import { smoothstep } from "./noise.js";
+import { TAU, smoothstep } from "./noise.js";
 
 export const HEAD_Y = A.head.center[1];
 const HALF_W = A.head.size[0] / 2;
 const HALF_D = A.head.size[2] / 2;
 const EXP = A.head.exponent;
-const TAU = Math.PI * 2;
 
 export const MOUTH_Y = A.mouth.y - HEAD_Y;
 export const MOUTH_HALF = A.mouth.width / 2;

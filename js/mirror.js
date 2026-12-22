@@ -2,6 +2,8 @@
 import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { box } from "./solids.js";
+import { matte } from "./shapes.js";
+import { TAU } from "./noise.js";
 
 const LEAN = 0.13; // inclinazione, in radianti
 const HALF = { x: 1.04, y: 1.45 }; // mezze misure
@@ -9,7 +11,7 @@ const HALF = { x: 1.04, y: 1.45 }; // mezze misure
 /** Contorno ovale a sette onde. */
 function outline(scale) {
     const points = Array.from({ length: 160 }, (_, i) => {
-        const a = (i / 160) * Math.PI * 2;
+        const a = (i / 160) * TAU;
         const r = scale * (1 + 0.055 * Math.sin(a * 7));
         return new THREE.Vector2(Math.cos(a) * HALF.x * r, Math.sin(a) * HALF.y * r);
     });
@@ -26,7 +28,7 @@ export class Mirror {
             new THREE.MeshPhysicalMaterial({ color: "#3d6ff0", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
         );
         frame.castShadow = true;
-        const back = new THREE.Mesh(new THREE.ShapeGeometry(outline(0.95)), new THREE.MeshStandardMaterial({ color: "#c79a5b", roughness: 0.8, side: THREE.BackSide }));
+        const back = new THREE.Mesh(new THREE.ShapeGeometry(outline(0.95)), matte("#c79a5b", 0.8, { side: THREE.BackSide }));
         const size = low ? 320 : 768;
         const glass = new Reflector(new THREE.ShapeGeometry(outline(0.86)), { textureWidth: size, textureHeight: Math.round((size * HALF.y) / HALF.x), color: 0x9fa6ac, multisample: low ? 0 : 4 });
         glass.position.z = 0.03;

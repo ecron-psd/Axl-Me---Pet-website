@@ -1,5 +1,7 @@
 // Orecchio di Axl: riconosce la musica dal microfono e ne segue il ritmo.
 // L'audio si analizza solo qui, nel browser: non viene riprodotto, registrato né inviato.
+import { clamp } from "./noise.js";
+
 const RATE = 50; // campioni al secondo dell'inviluppo
 const HISTORY = RATE * 6; // secondi su cui si cerca il ritmo
 const MIN_LEVEL = 0.006; // sotto questa ampiezza è silenzio
@@ -9,7 +11,7 @@ const TEMPO = { min: 60, max: 180 };
  * Ritmo di un inviluppo di "attacchi": autocorrelazione tra 60 e 180 battiti al minuto.
  * strength (0–1) dice quanto il ritmo è regolare: alta per la musica, bassa per voci e rumori.
  */
-export function findBeat(onsets) {
+function findBeat(onsets) {
     const n = onsets.length;
     const mean = onsets.reduce((a, b) => a + b, 0) / n;
     const x = onsets.map((v) => v - mean);
@@ -38,7 +40,7 @@ export function findBeat(onsets) {
         for (let i = n - 1 - p; i >= 0; i -= period) sum += onsets[Math.round(i)] ?? 0;
         if (sum > top) [top, phase] = [sum, p];
     }
-    return { bpm: (60 * RATE) / period, strength: Math.max(0, Math.min(1, b)), phase: phase / period };
+    return { bpm: (60 * RATE) / period, strength: clamp(b, 0, 1), phase: phase / period };
 }
 
 export class Listener {
@@ -110,7 +112,7 @@ export class Listener {
     /** Ogni mezzo secondo: è musica? La fiducia sale e scende piano, così Axl non parte a ogni rumore. */
     judge({ bpm, strength, phase }) {
         const musical = this.level > MIN_LEVEL && strength > 0.22;
-        this.confidence = Math.max(0, Math.min(1, this.confidence + (musical ? 0.2 : -0.14)));
+        this.confidence = clamp(this.confidence + (musical ? 0.2 : -0.14), 0, 1);
         const heard = this.hearsMusic;
         this.hearsMusic = this.confidence > (heard ? 0.25 : 0.7);
         if (!musical) return;

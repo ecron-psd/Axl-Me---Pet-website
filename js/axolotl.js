@@ -8,24 +8,24 @@
 // solids (gli ingombri della stanza), fists; e lancia i gesti con play().
 import * as THREE from "three";
 import { AXOLOTL as A, MORPHS } from "./character.js";
-import { smoothstep, clamp } from "./noise.js";
+import { TAU, smoothstep, clamp } from "./noise.js";
 import { smin, chain, surfaceNets } from "./organic.js";
 import { HEAD_Y, MOUTH_Y, headDistance, faceZ, faceNormal } from "./head-surface.js";
-import { handGeometry, footGeometry, gillGeometry, blushTexture, withRim, skinMaterial, finMaterial } from "./axolotl-parts.js";
+import { handGeometry, footGeometry, gillGeometry, blushTexture, addColor, withRim, skinMaterial, finMaterial } from "./axolotl-parts.js";
 import { POSES, LYING, BELLY_HANDS, MOODS, GESTURES, BUSY_GESTURES, DANCES, danceTurn, bell, createParams, copyParams, mixParams, dampParams } from "./poses.js";
 import { SpringPoint, SpringAngle } from "./springs.js";
 import { createCostume } from "./costumes.js";
 import { bodyDistance, bellySoftness, chestShare } from "./body-surface.js";
+import { V, group } from "./shapes.js";
 
 const { damp, lerp, degToRad } = THREE.MathUtils;
-const TAU = Math.PI * 2;
 const { hips: HIPS_Y, chest: CHEST_Y, neck: NECK_Y } = A.pivots;
 const TAIL_N = A.tail.bones;
 const TAIL_SEG = A.tail.length / TAIL_N;
 const TAIL_LINKS = 18; // ossa della pelle lungo la coda: tante e corte, così la curva non mostra gomiti
-const X_AXIS = new THREE.Vector3(1, 0, 0);
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const X_AXIS = V(1, 0, 0);
+const Y_AXIS = V(0, 1, 0);
+const Z_AXIS = V(0, 0, 1);
 
 // Indici delle ossa della pelle.
 const BONE = { hips: 0, chest: 1, head: 2, limbs: 3, tail: 11, count: 11 + TAIL_LINKS };
@@ -37,9 +37,9 @@ const FOLDS = [[0, 0], [0.45, 0], [0.9, 0], [0, 0.5], [0, -0.5], [0.6, 0.6], [0.
 const awayFromShoulder = (u) => smoothstep(0.05, 0.6, u);
 
 // Variabili di lavoro riusate a ogni fotogramma.
-const _v = new THREE.Vector3();
-const _v2 = new THREE.Vector3();
-const _v3 = new THREE.Vector3();
+const _v = V();
+const _v2 = V();
+const _v3 = V();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -47,8 +47,11 @@ const _c = new THREE.Color();
 const _c2 = new THREE.Color();
 
 const gauss = (d2, s) => Math.exp(-d2 / s);
+const points = (n) => Array.from({ length: n }, () => V());
+
+const _spline = points(73);
+
 /** Curva morbida (B-spline) guidata dai nodi della coda, divisa in tratti uguali: scrive i punti in `out`. */
-const _spline = Array.from({ length: 73 }, () => new THREE.Vector3());
 function smoothTail(nodes, out) {
     const last = nodes.length - 1;
     const node = (i) => nodes[clamp(i, 0, last)];
@@ -87,10 +90,10 @@ function solveIK(root, target, l1, l2, pole, elbow, end) {
 /** Orienta un oggetto: +Z verso fwd, +Y il più vicino possibile a up. */
 function orient(obj, fwd, up) {
     const z = fwd.clone().normalize();
-    const x = new THREE.Vector3().crossVectors(up, z);
+    const x = V().crossVectors(up, z);
     if (x.lengthSq() < 1e-6) x.copy(X_AXIS);
     x.normalize();
-    obj.quaternion.setFromRotationMatrix(_m.makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
+    obj.quaternion.setFromRotationMatrix(_m.makeBasis(x, V().crossVectors(z, x), z));
 }
 
 /** Matrice che allunga lo spazio di un fattore k lungo l'asse d. */
@@ -119,11 +122,11 @@ const NECK_INV = pivotInverse(NECK_Y);
 export class Axolotl {
     constructor({ morph = "leucistico", costume = "nessuno", quality = "high" } = {}) {
         this.low = quality === "low";
-        this.root = new THREE.Group();
+        this.root = group();
         this.root.name = "axolotl";
         this.root.scale.setScalar(A.scale);
         const joint = (parent, y) => {
-            const g = new THREE.Group();
+            const g = group();
             g.position.y = y;
             parent.add(g);
             return g;
@@ -180,7 +183,7 @@ export class Axolotl {
                 pitch: new SpringAngle(lerp(2.4, 1.3, i / (TAIL_N - 1)), 0.28, 0.12 + 0.05 * i),
             })),
         };
-        this.lastTailBase = new THREE.Vector3();
+        this.lastTailBase = V();
 
         this.buildMaterials();
         this.buildFace();
@@ -222,7 +225,7 @@ export class Axolotl {
         const ey = eyeY - HEAD_Y;
         const eyeZ = faceZ(ex, ey) - R * 0.5; // affondati per mezzo raggio
         this.eyeGeo = new THREE.SphereGeometry(R, 32, 24);
-        this.eyeGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(this.eyeGeo.attributes.position.count * 3), 3));
+        addColor(this.eyeGeo);
         const bigShine = new THREE.SphereGeometry(R * 0.27, 12, 8);
         const smallShine = new THREE.SphereGeometry(R * 0.12, 8, 6);
         const arcGeo = new THREE.TorusGeometry(R * 0.78, 0.012, 6, 18, Math.PI);
@@ -231,8 +234,8 @@ export class Axolotl {
         const blushGeo = new THREE.PlaneGeometry(0.2, 0.13);
 
         this.eyes = [1, -1].map((s) => {
-            const normal = faceNormal(s * ex, ey, new THREE.Vector3());
-            const lid = new THREE.Group();
+            const normal = faceNormal(s * ex, ey, V());
+            const lid = group();
             lid.position.set(s * ex, ey, eyeZ);
             this.head.add(lid);
             const ball = this.mesh(this.eyeGeo, this.eyeMat, "head", lid);
@@ -257,7 +260,6 @@ export class Axolotl {
             blush.renderOrder = 2;
             return { lid, ball, rim, arc };
         });
-
     }
 
     buildGills() {
@@ -269,11 +271,11 @@ export class Axolotl {
         for (const s of [1, -1]) {
             G.lengths.forEach((length, r) => {
                 const angle = degToRad(G.angles[r]);
-                const pivot = new THREE.Group();
+                const pivot = group();
                 pivot.position.set(s * (G.x - 0.035), baseY[r], -0.05 - r * 0.012);
-                const x = new THREE.Vector3(s * Math.cos(angle) * Math.cos(tilt), Math.sin(angle) * Math.cos(tilt), -Math.sin(tilt)).normalize();
-                const z = new THREE.Vector3(0, 0, 1).addScaledVector(x, -x.z).normalize();
-                pivot.quaternion.setFromRotationMatrix(_m.makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
+                const x = V(s * Math.cos(angle) * Math.cos(tilt), Math.sin(angle) * Math.cos(tilt), -Math.sin(tilt)).normalize();
+                const z = V(0, 0, 1).addScaledVector(x, -x.z).normalize();
+                pivot.quaternion.setFromRotationMatrix(_m.makeBasis(x, V().crossVectors(z, x), z));
                 this.mesh(gillGeometry(length, s, this.low ? 24 : G.filaments), this.gillMat, "head", pivot);
                 pivot.userData = { s, r, rest: pivot.quaternion.clone(), phase: r * 1.1 + (s > 0 ? 0 : 0.6), length, fold: [0, 0], curl: 0 };
                 this.head.add(pivot);
@@ -292,11 +294,11 @@ export class Axolotl {
                 kind, s, arm,
                 key: `${arm ? "hand" : "foot"}${s > 0 ? "L" : "R"}`,
                 end: this.mesh(arm ? this.handGeo : this.footGeo, this.skin, "limb", this.root),
-                anchor: new THREE.Vector3(s * root[0], root[1] - (arm ? CHEST_Y : HIPS_Y), root[2]),
+                anchor: V(s * root[0], root[1] - (arm ? CHEST_Y : HIPS_Y), root[2]),
                 l1: A.arm.length / 2, l2: A.arm.length / 2 + 0.05,
                 radius: arm ? A.arm.radius : A.leg.radius,
-                pole: new THREE.Vector3(s * 0.75, -0.55, -0.35).normalize(),
-                start: new THREE.Vector3(), elbow: new THREE.Vector3(), tip: new THREE.Vector3(),
+                pole: V(s * 0.75, -0.55, -0.35).normalize(),
+                start: V(), elbow: V(), tip: V(),
             };
         };
         // Ordine delle ossa: braccio e gamba sinistri, braccio e gamba destri.
@@ -304,10 +306,10 @@ export class Axolotl {
     }
 
     buildTail() {
-        this.tailBones = Array.from({ length: TAIL_N + 1 }, () => new THREE.Vector3());
-        this.tailLine = Array.from({ length: TAIL_LINKS + 1 }, () => new THREE.Vector3()); // la stessa coda, senza spigoli
+        this.tailBones = points(TAIL_N + 1);
+        this.tailLine = points(TAIL_LINKS + 1); // la stessa coda, senza spigoli
         this.tailCurve = new THREE.CatmullRomCurve3(this.tailLine, false, "centripetal");
-        this.tailUps = Array.from({ length: TAIL_N }, () => new THREE.Vector3(0, 1, 0));
+        this.tailUps = Array.from({ length: TAIL_N }, () => V(0, 1, 0));
         this.tailRings = this.low ? 34 : 46;
         this.finBackRings = 8;
 
@@ -336,14 +338,14 @@ export class Axolotl {
 
     /** Punti di riposo della coda e degli arti: definiscono sia la pelle sia le ossa. */
     restPoints() {
-        const tail = [new THREE.Vector3(...A.tail.start)];
+        const tail = [V(...A.tail.start)];
         for (let i = 0; i < TAIL_N; i++) {
             const pitch = A.tail.restPitch[i];
             const next = tail[i].clone().add(_v.set(0, Math.sin(pitch), -Math.cos(pitch)).multiplyScalar(TAIL_SEG));
             next.y = Math.max(next.y, tailRadius((i + 1) / TAIL_N) * 0.95);
             tail.push(next);
         }
-        this.tailRest = Array.from({ length: TAIL_LINKS + 1 }, () => new THREE.Vector3());
+        this.tailRest = points(TAIL_LINKS + 1);
         smoothTail(tail, this.tailRest);
         for (const L of this.limbs) {
             const root = L.anchor.clone().setY(L.anchor.y + (L.arm ? CHEST_Y : HIPS_Y));
@@ -352,7 +354,7 @@ export class Axolotl {
                 const elbow = root.clone().addScaledVector(dir, L.l1);
                 L.rest = [root, elbow, elbow.clone().addScaledVector(dir, L.l2 - 0.03)];
             } else {
-                L.rest = [root, new THREE.Vector3(L.s * 0.18, 0.165, 0.07), new THREE.Vector3(L.s * 0.17, 0.06, 0.03)];
+                L.rest = [root, V(L.s * 0.18, 0.165, 0.07), V(L.s * 0.17, 0.06, 0.03)];
             }
         }
     }
@@ -450,7 +452,7 @@ export class Axolotl {
         g.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, 4));
         g.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, 4));
         g.setAttribute("aSoft", new THREE.BufferAttribute(soft, 2));
-        g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+        addColor(g);
 
         this.bones = Array.from({ length: BONE.count }, () => {
             const b = new THREE.Bone();
@@ -559,9 +561,10 @@ export class Axolotl {
         this.lidMat.color.copy(P.skin).lerp(P.mouthLine, 0.55);
         this.lineMat.color.copy(P.mouthLine);
         this.blushMat.color.copy(P.gillBase).lerp(P.blush, 0.3);
-        this.skin.userData.skin.uLip.value.copy(P.mouthLine);
-        this.skin.userData.skin.uInside.value.copy(P.mouthInside);
-        this.skin.userData.skin.uTongue.value.copy(P.tongue);
+        const { uLip, uInside, uTongue } = this.skin.userData.skin;
+        uLip.value.copy(P.mouthLine);
+        uInside.value.copy(P.mouthInside);
+        uTongue.value.copy(P.tongue);
         for (const mat of [this.skin, this.gillMat, this.finMat]) mat.userData.rim.uRimColor.value.copy(P.rim);
         this.skin.userData.rim.uRimIntensity.value = this.glow ? 0.5 : 0.35;
         for (const mat of [this.gillMat, this.finMat]) mat.emissive.copy(P.gillTip);
@@ -617,15 +620,15 @@ export class Axolotl {
         return part;
     }
 
-    mouthWorld(out = new THREE.Vector3()) {
+    mouthWorld(out = V()) {
         return this.head.localToWorld(out.set(0, MOUTH_Y, faceZ(0, MOUTH_Y)));
     }
 
-    headWorld(out = new THREE.Vector3()) {
+    headWorld(out = V()) {
         return this.head.getWorldPosition(out);
     }
 
-    forwardWorld(out = new THREE.Vector3()) {
+    forwardWorld(out = V()) {
         return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     }
 
@@ -893,7 +896,7 @@ export class Axolotl {
             let best = Infinity;
             let choice = FOLDS[0];
             let squeezed = 0; // quanto resterebbe dentro anche nella piega migliore
-            const tip = new THREE.Vector3();
+            const tip = V();
             for (const option of FOLDS) {
                 turn(...option);
                 let depth = 0;
@@ -932,7 +935,7 @@ export class Axolotl {
     /** Direzione che allontana p dal corpo. */
     awayFromBody(p, out) {
         const e = 0.01;
-        const probe = new THREE.Vector3();
+        const probe = V();
         const slope = (axis) => this.bodyClearance(probe.copy(p).addScaledVector(axis, e)) - this.bodyClearance(probe.copy(p).addScaledVector(axis, -e));
         return out.set(slope(X_AXIS), slope(Y_AXIS), slope(Z_AXIS)).normalize();
     }
@@ -940,7 +943,7 @@ export class Axolotl {
     /** Spinge p fuori dal corpo finché resta spazio per un raggio r. Restituisce quanto era entrato. */
     pushOut(p, r) {
         const depth = r - this.bodyClearance(p);
-        if (depth > 0) p.addScaledVector(this.awayFromBody(p, new THREE.Vector3()), depth);
+        if (depth > 0) p.addScaledVector(this.awayFromBody(p, V()), depth);
         return Math.max(0, depth);
     }
 
@@ -951,7 +954,7 @@ export class Axolotl {
             this.chestInv = this.chestM.clone().invert();
             this.hipsInv = this.hips.matrix.clone().invert();
         }
-        const target = new THREE.Vector3(...F[L.key]);
+        const target = V(...F[L.key]);
         if (F.follow > 0) {
             const carried = _v.copy(target).applyMatrix4(CHEST_INV).applyMatrix4(this.chestM);
             target.lerp(carried, F.follow);
@@ -993,11 +996,11 @@ export class Axolotl {
             solveIK(L.start, target, L.l1, L.l2, pole, L.elbow, L.tip);
             let moved = false;
             for (const [t, r] of [[0, 0.055], [0.45, 0.05], [0.8, 0.045]]) {
-                const p = new THREE.Vector3().lerpVectors(L.elbow, L.tip, t);
+                const p = V().lerpVectors(L.elbow, L.tip, t);
                 const depth = r * (1 - 0.4 * palm) + 0.012 * (1 - palm) + this.costume.thickness - this.bodyClearance(p);
                 if (depth <= 0.002) continue;
                 // Anche la mano si scosta: da solo il gomito non basta quando il braccio è teso.
-                const away = this.awayFromBody(p, new THREE.Vector3());
+                const away = this.awayFromBody(p, V());
                 pole.addScaledVector(away, depth * 9);
                 target.addScaledVector(away, depth * t);
                 moved = true;
@@ -1014,11 +1017,11 @@ export class Axolotl {
 
     /** Mano: continua l'avambraccio; a contatto con il corpo si appoggia di piatto. */
     poseHand(L, palm) {
-        const dir = new THREE.Vector3().subVectors(L.tip, L.elbow).normalize();
-        const up = new THREE.Vector3(0, 1, 0).lerp(_v.set(0, 0, -1), smoothstep(0.3, 0.9, dir.y));
+        const dir = V().subVectors(L.tip, L.elbow).normalize();
+        const up = V(0, 1, 0).lerp(_v.set(0, 0, -1), smoothstep(0.3, 0.9, dir.y));
         if (dir.y < -0.3) up.lerp(_v.set(L.s, 0.2, 0), smoothstep(-0.3, -0.85, dir.y));
-        const fingers = new THREE.Vector3();
-        const away = new THREE.Vector3();
+        const fingers = V();
+        const away = V();
         for (let i = 0; i < 4; i++) {
             fingers.copy(L.tip).addScaledVector(dir, 0.12);
             const depth = 0.035 - this.bodyClearance(fingers);
@@ -1039,9 +1042,9 @@ export class Axolotl {
     /** Palmo sul pancino: dita verso il centro, distese lungo la pelle. */
     layPalm(L, dir, up, weight) {
         if (weight < 0.01) return;
-        const away = this.awayFromBody(L.tip, new THREE.Vector3());
-        const along = new THREE.Vector3(-L.s, -0.45, 0);
-        const tips = new THREE.Vector3();
+        const away = this.awayFromBody(L.tip, V());
+        const along = V(-L.s, -0.45, 0);
+        const tips = V();
         for (let i = 0; i < 4; i++) {
             along.addScaledVector(away, -along.dot(away)).normalize();
             const gap = this.bodyClearance(tips.copy(L.tip).addScaledVector(along, 0.11)) - 0.022 - this.costume.thickness;
@@ -1053,12 +1056,12 @@ export class Axolotl {
     }
 
     updateLeg(L, F) {
-        const foot = new THREE.Vector3(...F[L.key]);
+        const foot = V(...F[L.key]);
         foot.y = Math.max(foot.y, 0.035);
         L.start.copy(L.anchor).applyMatrix4(this.hips.matrix);
         const toes = F.toes * (Math.PI / 2);
-        const fwd = new THREE.Vector3(L.s * 0.22, Math.sin(toes) - Math.max(0, foot.y - 0.05) * 0.8 * (1 - F.toes), Math.cos(toes));
-        const up = new THREE.Vector3(0, Math.cos(toes), -Math.sin(toes));
+        const fwd = V(L.s * 0.22, Math.sin(toes) - Math.max(0, foot.y - 0.05) * 0.8 * (1 - F.toes), Math.cos(toes));
+        const up = V(0, Math.cos(toes), -Math.sin(toes));
         const reach = _v.subVectors(foot, L.start);
         if (reach.length() > 0.42) foot.copy(L.start).add(reach.setLength(0.42));
         orient(L.end, fwd, up);
@@ -1127,8 +1130,8 @@ export class Axolotl {
     keepTailOut(from, to, k) {
         if (!this.solids) return;
         const radius = (tailRadius(k) + A.fin.maxHeight * 0.6 * smoothstep(0.1, 0.5, k)) * A.scale;
-        const middle = new THREE.Vector3();
-        const world = new THREE.Vector3();
+        const middle = V();
+        const world = V();
         for (let i = 0; i < 4; i++) {
             let moved = this.solids.push(this.root.localToWorld(world.copy(to)), radius);
             if (moved) to.copy(this.root.worldToLocal(world));
@@ -1147,12 +1150,7 @@ export class Axolotl {
     updateFin() {
         const { position, normal } = this.finMesh.geometry.attributes;
         const { maxHeight: H, peakAt } = A.fin;
-        const side = new THREE.Vector3();
-        const inner = new THREE.Vector3();
-        const outer = new THREE.Vector3();
-        const up = new THREE.Vector3();
-        const tangent = new THREE.Vector3();
-        const center = new THREE.Vector3();
+        const [side, inner, outer, up, tangent, center] = points(6);
         let k = 0;
         const put = (p) => {
             position.setXYZ(k, p.x, p.y, p.z);
@@ -1164,10 +1162,7 @@ export class Axolotl {
         this.finBack.forEach(([y, z], i) => {
             inner.set(0, y - HIPS_Y, z + 0.02).applyMatrix4(this.hips.matrix);
             outer.copy(inner).addScaledVector(up, 0.004 + 0.05 * smoothstep(0, 1, i / this.finBackRings));
-            put(inner);
-            put(outer);
-            put(inner);
-            put(inner);
+            [inner, outer, inner, inner].forEach(put);
         });
         const joinIn = inner.clone();
         const joinOut = outer.clone();
@@ -1216,12 +1211,12 @@ export class Axolotl {
             this.touchLimbs[k][1].position.lerpVectors(L.elbow, L.tip, 0.6);
         });
 
-        const basis = (dir, up) => new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(dir, up), up, dir);
-        const liveUp = new THREE.Vector3();
+        const basis = (dir, up) => new THREE.Matrix4().makeBasis(V().crossVectors(dir, up), up, dir);
+        const liveUp = V();
         for (let i = 0; i < TAIL_LINKS; i++) {
-            const restDir = new THREE.Vector3().subVectors(this.tailRest[i + 1], this.tailRest[i]).normalize();
-            const restUp = new THREE.Vector3(0, 1, 0).addScaledVector(restDir, -restDir.y).normalize();
-            const dir = new THREE.Vector3().subVectors(this.tailLine[i + 1], this.tailLine[i]).normalize();
+            const restDir = V().subVectors(this.tailRest[i + 1], this.tailRest[i]).normalize();
+            const restUp = V(0, 1, 0).addScaledVector(restDir, -restDir.y).normalize();
+            const dir = V().subVectors(this.tailLine[i + 1], this.tailLine[i]).normalize();
             this.tailUpAt((i + 0.5) / TAIL_LINKS, dir, liveUp);
             // Ogni osso si allunga quanto il suo tratto di curva: i vicini combaciano e la pelle resta liscia.
             const stretch = this.tailLine[i + 1].distanceTo(this.tailLine[i]) / this.tailRest[i + 1].distanceTo(this.tailRest[i]);
@@ -1234,8 +1229,8 @@ export class Axolotl {
 
     /** Osso di un arto: porta il segmento a riposo (ra→rb) su quello attuale (a→b). */
     limbBone(m, ra, rb, a, b, base, stretch) {
-        const rest = new THREE.Vector3().subVectors(rb, ra);
-        const now = new THREE.Vector3().subVectors(b, a);
+        const rest = V().subVectors(rb, ra);
+        const now = V().subVectors(b, a);
         const k = stretch ? clamp(now.length() / rest.length(), 0.55, 1.6) : 1;
         rest.normalize();
         now.normalize();

@@ -6,14 +6,15 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createSoftSprite } from "./textures.js";
+import { softSpot } from "./textures.js";
 import {
     createParquetMaps, createRugMaps, createBoucleNormal, createVelvetNormal, createCheckerTexture,
     createPosterTexture, createMonsteraTexture, createPothosTexture, createContactShadowTexture, createRecordLabel,
 } from "./room-textures.js";
-import { mulberry32 } from "./noise.js";
+import { TAU, clamp, mulberry32, smoothstep } from "./noise.js";
 import { Solids, box, cylinder } from "./solids.js";
 import { Mirror } from "./mirror.js";
+import { V, matte, mesh, caster, receiver, solid, group } from "./shapes.js";
 
 export const FLOOR_Y = -2.3;
 const F = FLOOR_Y;
@@ -26,12 +27,12 @@ const FRONT_Z = 24;
 const RUG = { x: 0, z: 0.4, hw: 4.4, hd: 3.0, top: 0.1 };
 
 // Direzione della luce del sole (entra dalla finestra sulla parete sinistra).
-const _dir = new THREE.Vector3();
+const _dir = V();
 const _c = new THREE.Color();
 
 /** Profilo di tornio addolcito: i punti diventano una curva continua (niente spigoli a gradini). */
 function smoothLathe(points, radial = 72, perPoint = 6) {
-    const v = points.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1])));
+    const v = points.map(([x, y]) => new THREE.Vector2(x, y));
     const pts = new THREE.SplineCurve(v).getPoints(v.length * perPoint);
     for (const p of pts) p.x = Math.max(0, p.x);
     pts[0].x = v[0].x;
@@ -63,17 +64,20 @@ function puffy(w, h, d, r, { bulge = 0.08, ridges = 0, ridgeAmp = 0.05, keepUv =
         const ay = Math.min(1, Math.abs(y) / (h / 2));
         const az = Math.min(1, Math.abs(z) / (d / 2));
         let off = bulge * Math.min(w, h, d) * (1 - ax ** 4) * (1 - ay ** 4) * (1 - az ** 4) * 2.2;
-        if (ridges) off += ridgeAmp * (0.5 + 0.5 * Math.cos(((y / h) + 0.5) * ridges * Math.PI * 2)) * (1 - ay ** 6);
+        if (ridges) off += ridgeAmp * (0.5 + 0.5 * Math.cos(((y / h) + 0.5) * ridges * TAU)) * (1 - ay ** 6);
         p.setXYZ(i, x + n.getX(i) * off, y + n.getY(i) * off, z + n.getZ(i) * off);
     }
     if (!keepUv) g.computeVertexNormals();
     return g;
 }
 
-function shadowed(mesh, cast = true, receive = true) {
-    mesh.castShadow = cast;
-    mesh.receiveShadow = receive;
-    return mesh;
+/** Foglia: rettangolo piegato lungo la nervatura e curvo verso la punta. */
+function leafGeometry(cols, rows, fold, curl) {
+    const geo = new THREE.PlaneGeometry(1, 1, cols, rows).translate(0, 0.5, 0);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.abs(p.getX(i)) * fold - p.getY(i) ** 2 * curl);
+    geo.computeVertexNormals();
+    return geo;
 }
 
 export class Room {
@@ -81,7 +85,7 @@ export class Room {
         this.scene = scene;
         this.quality = quality;
         this.low = quality === "low";
-        this.group = new THREE.Group();
+        this.group = group();
         scene.add(this.group);
         this.rand = mulberry32(7);
         this.swayers = [];
@@ -89,16 +93,19 @@ export class Room {
         this.music = false;
         this.armAngle = 0;
         this.shadowTex = createContactShadowTexture();
-        this.glowTex = createSoftSprite();
+        this.glowTex = softSpot(64, "255,255,255", [[0, 1], [0.35, 0.45], [1, 0]]);
 
         scene.fog = null;
         scene.background = new THREE.Color("#efe7dc");
 
         this.solids = new Solids();
         this.solids.floor = F;
+        this.renderer = renderer;
+        this.envCache = new Map();
+        this.envLevel = -1;
+        this.lamps = [];
         this.buildMaterials();
         this.buildLights();
-        this.buildEnvMap(renderer);
         this.buildShell();
         this.buildRug();
         this.buildSofa();
@@ -119,8 +126,8 @@ export class Room {
     // --- Materiali condivisi ------------------------------------------------
     buildMaterials() {
         this.mat = {
-            wall: new THREE.MeshStandardMaterial({ color: "#f1ebe2", roughness: 0.95 }),
-            trim: new THREE.MeshStandardMaterial({ color: "#f7f3ec", roughness: 0.6 }),
+            wall: matte("#f1ebe2", 0.95),
+            trim: matte("#f7f3ec", 0.6),
             chrome: new THREE.MeshStandardMaterial({ color: "#f2f2f4", metalness: 1, roughness: 0.1 }),
             steel: new THREE.MeshStandardMaterial({ color: "#c9ccd1", metalness: 0.85, roughness: 0.32 }),
             leather: new THREE.MeshPhysicalMaterial({
@@ -128,19 +135,15 @@ export class Room {
             }),
             red: new THREE.MeshPhysicalMaterial({ color: "#d5241c", roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }),
             blackGloss: new THREE.MeshPhysicalMaterial({ color: "#0d0d10", roughness: 0.25, clearcoat: 1 }),
-            frame: new THREE.MeshStandardMaterial({ color: "#1a181c", roughness: 0.4, metalness: 0.2 }),
+            frame: matte("#1a181c", 0.4, { metalness: 0.2 }),
         };
     }
 
     contactShadow(w, d, opacity = 1) {
-        const m = new THREE.Mesh(
-            new THREE.PlaneGeometry(1, 1),
-            new THREE.MeshBasicMaterial({
-                map: this.shadowTex, transparent: true, depthWrite: false, opacity,
-                polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-            }),
-        );
-        m.rotation.x = -Math.PI / 2;
+        const m = mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+            map: this.shadowTex, transparent: true, depthWrite: false, opacity,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        }), [0, 0, 0], [-Math.PI / 2, 0, 0]);
         m.scale.set(w, d, 1);
         m.renderOrder = 1;
         return m;
@@ -152,7 +155,6 @@ export class Room {
         s.position.set(x, this.floorAt(x, z) + 0.005, z);
         s.rotation.z = rot;
         this.group.add(s);
-        return s;
     }
 
     // --- Luci ---------------------------------------------------------------
@@ -179,9 +181,6 @@ export class Room {
         this.fill = new THREE.DirectionalLight(0xfff0e0, 0.4);
         this.fill.position.set(2, 4, 12);
         this.group.add(this.fill);
-
-        // Luci delle lampade: si accendono la sera. Su "low" solo lanterna e lampada ad arco.
-        this.lamps = [];
     }
 
     /** Registra una lampada: luce puntiforme (facoltativa), materiale che brilla e alone. */
@@ -189,12 +188,6 @@ export class Room {
         // override: null = segue l'ora, true/false = accesa/spenta a mano. level = luce attuale (morbida).
         this.lamps.push({ light, mats, glows, base, nightLight, override: null, level: 0 });
         return this.lamps.length - 1;
-    }
-
-    buildEnvMap(renderer) {
-        this.renderer = renderer;
-        this.envCache = new Map();
-        this.envLevel = -1;
     }
 
     /**
@@ -205,28 +198,22 @@ export class Room {
         if (this.envCache.has(level)) return this.envCache.get(level);
         const day = level / 4;
         const K = 0.1 + 0.26 * day;
+        const lamps = (0.4 + (1 - day) * 1.2) * 0.4;
         const env = new THREE.Scene();
-        const wall = new THREE.Color("#e9dfd2").lerp(new THREE.Color("#6f7aa8"), (1 - day) * 0.5);
-        const box = new THREE.Mesh(
-            new THREE.BoxGeometry(24, 11, 24),
-            new THREE.MeshBasicMaterial({ color: wall.multiplyScalar(K), side: THREE.BackSide }),
-        );
-        box.position.y = 3;
-        env.add(box);
-        const panel = (w, h, color, pos, look) => {
-            const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
-            m.position.copy(pos);
-            m.lookAt(look);
+        const wall = new THREE.Color("#e9dfd2").lerp(new THREE.Color("#6f7aa8"), (1 - day) * 0.5).multiplyScalar(K);
+        env.add(mesh(new THREE.BoxGeometry(24, 11, 24), new THREE.MeshBasicMaterial({ color: wall, side: THREE.BackSide }), [0, 3, 0]));
+        const panel = (w, h, color, at, look) => {
+            const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), at);
+            m.lookAt(...look);
             env.add(m);
         };
-        const lamps = 0.4 + (1 - day) * 1.2;
-        panel(24, 24, new THREE.Color("#8a5a36").multiplyScalar(K), new THREE.Vector3(0, -2.4, 0), new THREE.Vector3(0, 10, 0));
-        panel(9, 6, new THREE.Color(5, 4.2, 3.2).multiplyScalar(0.05 + day * 0.4).lerp(new THREE.Color(0.08, 0.1, 0.22), 1 - day),
-            new THREE.Vector3(-11.8, 4, 2), new THREE.Vector3(0, 3, 2));
-        panel(8, 2.5, new THREE.Color("#2747c8").multiplyScalar(K), new THREE.Vector3(-1, -0.5, -11.8), new THREE.Vector3(-1, -0.5, 0));
-        panel(1.5, 1.5, new THREE.Color(3, 1.6, 0.6).multiplyScalar(lamps * 0.4), new THREE.Vector3(6, 2, -11.8), new THREE.Vector3(6, 2, 0));
-        panel(1.5, 1.5, new THREE.Color(3, 1.2, 1.8).multiplyScalar(lamps * 0.4), new THREE.Vector3(-8, 0, -6), new THREE.Vector3(0, 0, 0));
-        panel(2, 2, new THREE.Color(3, 2.4, 1.6).multiplyScalar(lamps * 0.4), new THREE.Vector3(2.6, 7, -3.6), new THREE.Vector3(0, 0, 0));
+        const sky = new THREE.Color(5, 4.2, 3.2).multiplyScalar(0.05 + day * 0.4).lerp(new THREE.Color(0.08, 0.1, 0.22), 1 - day);
+        panel(24, 24, new THREE.Color("#8a5a36").multiplyScalar(K), [0, -2.4, 0], [0, 10, 0]);
+        panel(9, 6, sky, [-11.8, 4, 2], [0, 3, 2]);
+        panel(8, 2.5, new THREE.Color("#2747c8").multiplyScalar(K), [-1, -0.5, -11.8], [-1, -0.5, 0]);
+        panel(1.5, 1.5, new THREE.Color(3, 1.6, 0.6).multiplyScalar(lamps), [6, 2, -11.8], [6, 2, 0]);
+        panel(1.5, 1.5, new THREE.Color(3, 1.2, 1.8).multiplyScalar(lamps), [-8, 0, -6], [0, 0, 0]);
+        panel(2, 2, new THREE.Color(3, 2.4, 1.6).multiplyScalar(lamps), [2.6, 7, -3.6], [0, 0, 0]);
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         const tex = pmrem.fromScene(env, 0.03).texture;
         pmrem.dispose();
@@ -239,9 +226,8 @@ export class Room {
      * Alba 5:30–8, tramonto 18–20:30; di notte (23–6) le lampade restano basse, tranne la lanterna.
      */
     setHour(h) {
-        const ss = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (x - a) / (b - a))));
-        const day = ss(5.5, 8, h) * (1 - ss(18, 20.5, h));
-        const golden = day * (1 - Math.min(1, Math.max(0, Math.min(h - 6.5, 19 - h) / 2.5)));
+        const day = smoothstep(5.5, 8, h) * (1 - smoothstep(18, 20.5, h));
+        const golden = day * (1 - clamp(Math.min(h - 6.5, 19 - h) / 2.5, 0, 1));
         const night = 1 - day;
         // Sole basso e arancio all'alba e al tramonto, luna azzurra di notte.
         const elev = 0.62 - golden * 0.18;
@@ -253,12 +239,11 @@ export class Room {
         this.hemi.color.set("#fff3e4").lerp(_c.set("#8a96c8"), night * 0.7);
         this.fill.intensity = 0.15 + 0.3 * day;
         const sleepHours = h >= 23 || h < 6;
-        const auto = ss(0.2, 0.85, night);
+        const auto = smoothstep(0.2, 0.85, night);
         // Ogni lampada segue l'ora, a meno che qualcuno non l'abbia accesa o spenta a mano.
         this.autoLights = auto;
         for (const l of this.lamps) {
-            const target = l.override === null ? auto : l.override ? 1 : 0;
-            l.level += (target - l.level) * 0.12;
+            l.level += (Number(l.override ?? auto) - l.level) * 0.12;
             const dim = l.override === true ? 1 : sleepHours && !l.nightLight ? 0.25 : 1;
             const k = l.level * dim;
             if (l.light) l.light.intensity = l.base * k;
@@ -273,12 +258,10 @@ export class Room {
             this.envLevel = level;
             this.scene.environment = this.envFor(level);
         }
-        this.daylight = day;
     }
 
     lampIsOn(i) {
-        const l = this.lamps[i];
-        return l.override === null ? (this.autoLights ?? 0) > 0.5 : l.override;
+        return this.lamps[i].override ?? (this.autoLights ?? 0) > 0.5;
     }
 
     /** Accende o spegne una sola lampada. Restituisce true se ora è accesa. */
@@ -332,65 +315,30 @@ export class Room {
             map: parquet.color, normalMap: parquet.normal, roughnessMap: parquet.roughness,
             normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, envMapIntensity: 0.9,
         });
-        const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z), floorMat);
-        floor.rotation.x = -Math.PI / 2;
-        floor.position.set(0, F, (FRONT_Z + WALL_Z) / 2);
-        floor.receiveShadow = true;
-        this.group.add(floor);
+        this.group.add(receiver(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z), floorMat, [0, F, (FRONT_Z + WALL_Z) / 2], [-Math.PI / 2, 0, 0]));
 
         const wall = this.mat.wall;
-        const back = shadowed(new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, CEIL - F), wall), true, true);
-        back.position.set(0, (F + CEIL) / 2, WALL_Z);
-        this.group.add(back);
+        this.group.add(solid(new THREE.PlaneGeometry(HALF_W * 2, CEIL - F), wall, [0, (F + CEIL) / 2, WALL_Z]));
 
-        const ceiling = shadowed(new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z), wall), true, false);
-        ceiling.rotation.x = Math.PI / 2;
-        ceiling.position.set(0, CEIL, (FRONT_Z + WALL_Z) / 2);
-        this.group.add(ceiling);
+        this.group.add(caster(new THREE.PlaneGeometry(HALF_W * 2, FRONT_Z - WALL_Z), wall, [0, CEIL, (FRONT_Z + WALL_Z) / 2], [Math.PI / 2, 0, 0]));
 
-        const right = shadowed(new THREE.Mesh(new THREE.PlaneGeometry(FRONT_Z - WALL_Z, CEIL - F), wall), true, true);
-        right.rotation.y = -Math.PI / 2;
-        right.position.set(HALF_W, (F + CEIL) / 2, (FRONT_Z + WALL_Z) / 2);
-        this.group.add(right);
+        this.group.add(solid(new THREE.PlaneGeometry(FRONT_Z - WALL_Z, CEIL - F), wall, [HALF_W, (F + CEIL) / 2, (FRONT_Z + WALL_Z) / 2], [0, -Math.PI / 2, 0]));
 
         // Parete sinistra con una portafinestra: in coordinate locali x = -z del mondo.
         const win = { z0: -2, z1: 11, y0: F + 0.6, y1: F + 9.4 };
-        const shape = new THREE.Shape();
-        shape.moveTo(-FRONT_Z, F);
-        shape.lineTo(-WALL_Z, F);
-        shape.lineTo(-WALL_Z, CEIL);
-        shape.lineTo(-FRONT_Z, CEIL);
-        shape.closePath();
-        const hole = new THREE.Path();
-        hole.moveTo(-win.z1, win.y0);
-        hole.lineTo(-win.z1, win.y1);
-        hole.lineTo(-win.z0, win.y1);
-        hole.lineTo(-win.z0, win.y0);
-        hole.closePath();
-        shape.holes.push(hole);
-        const left = shadowed(new THREE.Mesh(new THREE.ShapeGeometry(shape), wall), true, true);
-        left.rotation.y = Math.PI / 2;
-        left.position.x = -HALF_W;
-        this.group.add(left);
+        const outline = (points) => points.map(([x, y]) => new THREE.Vector2(x, y));
+        const shape = new THREE.Shape(outline([[-FRONT_Z, F], [-WALL_Z, F], [-WALL_Z, CEIL], [-FRONT_Z, CEIL]]));
+        shape.holes.push(new THREE.Path(outline([[-win.z1, win.y0], [-win.z1, win.y1], [-win.z0, win.y1], [-win.z0, win.y0]])));
+        this.group.add(solid(new THREE.ShapeGeometry(shape), wall, [-HALF_W, 0, 0], [0, Math.PI / 2, 0]));
         // Infissi: proiettano la croce della finestra sul pavimento.
-        const bar = (dz, dy, z, y) => {
-            const m = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.25, dy, dz), this.mat.trim), true, false);
-            m.position.set(-HALF_W + 0.05, y, z);
-            this.group.add(m);
-        };
-        const midZ = (win.z0 + win.z1) / 2;
-        bar(0.22, win.y1 - win.y0, midZ, (win.y0 + win.y1) / 2);
-        bar(win.z1 - win.z0, 0.22, midZ, F + 6.2);
-        bar(0.3, win.y1 - win.y0, win.z0 + 0.15, (win.y0 + win.y1) / 2);
-        bar(0.3, win.y1 - win.y0, win.z1 - 0.15, (win.y0 + win.y1) / 2);
-        bar(win.z1 - win.z0, 0.3, midZ, win.y1 - 0.15);
-        this.window = win;
+        const [midZ, midY, width, height] = [(win.z0 + win.z1) / 2, (win.y0 + win.y1) / 2, win.z1 - win.z0, win.y1 - win.y0];
+        for (const [dz, dy, z, y] of [
+            [0.22, height, midZ, midY], [width, 0.22, midZ, F + 6.2],
+            [0.3, height, win.z0 + 0.15, midY], [0.3, height, win.z1 - 0.15, midY], [width, 0.3, midZ, win.y1 - 0.15],
+        ]) this.group.add(caster(new THREE.BoxGeometry(0.25, dy, dz), this.mat.trim, [-HALF_W + 0.05, y, z]));
 
         // Battiscopa.
-        const skirting = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2, 0.32, 0.08), this.mat.trim);
-        skirting.position.set(0, F + 0.16, WALL_Z + 0.04);
-        skirting.receiveShadow = true;
-        this.group.add(skirting);
+        this.group.add(receiver(new THREE.BoxGeometry(HALF_W * 2, 0.32, 0.08), this.mat.trim, [0, F + 0.16, WALL_Z + 0.04]));
     }
 
     floorAt(x, z) {
@@ -420,10 +368,7 @@ export class Room {
         for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / d + 0.5);
         geo.rotateX(-Math.PI / 2);
 
-        const base = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: maps.color, roughness: 1, color: "#9a8a86" }));
-        base.position.set(RUG.x, F + 0.012, RUG.z);
-        base.receiveShadow = true;
-        this.group.add(base);
+        this.group.add(receiver(geo, new THREE.MeshStandardMaterial({ map: maps.color, roughness: 1, color: "#9a8a86" }), [RUG.x, F + 0.012, RUG.z]));
 
         // Pelo lungo: gusci sovrapposti con soglia d'alfa crescente.
         const shells = this.low ? 7 : 14;
@@ -434,10 +379,7 @@ export class Room {
                 map: maps.color, alphaMap: maps.tufts, alphaTest: 0.08 + t * 0.85, roughness: 1,
                 color: new THREE.Color().setScalar(0.55 + 0.45 * t ** 0.7),
             });
-            const shell = new THREE.Mesh(geo, m);
-            shell.position.set(RUG.x + t * t * 0.02, F + 0.012 + t * height, RUG.z + t * t * 0.012);
-            shell.receiveShadow = true;
-            this.group.add(shell);
+            this.group.add(receiver(geo, m, [RUG.x + t * t * 0.02, F + 0.012 + t * height, RUG.z + t * t * 0.012]));
         }
         this.groundShadow(RUG.x, RUG.z, w + 0.6, d + 0.6, 0, 0.35);
     }
@@ -448,28 +390,18 @@ export class Room {
             color: "#2448d0", roughness: 0.78, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color("#8fa6ff"),
             normalMap: createVelvetNormal(), normalScale: new THREE.Vector2(0.25, 0.25),
         });
-        const g = new THREE.Group();
-        const seat = shadowed(new THREE.Mesh(puffy(7.2, 1.5, 3.4, 0.6, { bulge: 0.06, ridges: 2, ridgeAmp: 0.05 }), velvet));
-        seat.position.set(0, 0.75, 0.2);
-        const backrest = shadowed(new THREE.Mesh(puffy(7.2, 2.6, 1.5, 0.65, { bulge: 0.08, ridges: 4, ridgeAmp: 0.07 }), velvet));
-        backrest.position.set(0, 1.6, -1.25);
-        backrest.rotation.x = -0.2;
+        const g = group();
+        const seat = solid(puffy(7.2, 1.5, 3.4, 0.6, { bulge: 0.06, ridges: 2, ridgeAmp: 0.05 }), velvet, [0, 0.75, 0.2]);
+        const backrest = solid(puffy(7.2, 2.6, 1.5, 0.65, { bulge: 0.08, ridges: 4, ridgeAmp: 0.07 }), velvet, [0, 1.6, -1.25], [-0.2, 0, 0]);
         g.add(seat, backrest);
         for (const s of [-1, 1]) {
-            const arm = shadowed(new THREE.Mesh(puffy(1.3, 1.9, 3.6, 0.6, { bulge: 0.1, ridges: 3, ridgeAmp: 0.06 }), velvet));
-            arm.position.set(s * 3.85, 0.95, 0);
-            arm.rotation.z = s * -0.08;
-            g.add(arm);
+            g.add(solid(puffy(1.3, 1.9, 3.6, 0.6, { bulge: 0.1, ridges: 3, ridgeAmp: 0.06 }), velvet, [s * 3.85, 0.95, 0], [0, 0, s * -0.08]));
         }
         // Cuscini a scacchi.
         const checker = new THREE.MeshStandardMaterial({ map: createCheckerTexture({ cells: 6 }), roughness: 0.85 });
         const pillow = puffy(1.5, 1.4, 0.45, 0.2, { bulge: 0.18, keepUv: true });
-        const p1 = shadowed(new THREE.Mesh(pillow, checker));
-        p1.position.set(-2.3, 2.1, -0.4);
-        p1.rotation.set(-0.25, 0.25, 0.12);
-        const p2 = shadowed(new THREE.Mesh(pillow, checker));
-        p2.position.set(2.5, 2.05, -0.35);
-        p2.rotation.set(-0.3, -0.3, -0.2);
+        const p1 = solid(pillow, checker, [-2.3, 2.1, -0.4], [-0.25, 0.25, 0.12]);
+        const p2 = solid(pillow, checker, [2.5, 2.05, -0.35], [-0.3, -0.3, -0.2]);
         g.add(p1, p2);
         g.position.set(-1.4, F, WALL_Z + 2.15);
         this.group.add(g);
@@ -490,39 +422,29 @@ export class Room {
 
     // --- Poltrona in pelle nera con telaio cromato ----------------------------
     buildArmchair() {
-        const g = new THREE.Group();
+        const g = group();
         const L = this.mat.leather;
-        const seat = shadowed(new THREE.Mesh(puffy(2.1, 0.75, 2.2, 0.18, { bulge: 0.12 }), L));
-        seat.position.set(0, 1.0, 0.15);
-        const back = shadowed(new THREE.Mesh(puffy(3.0, 1.6, 0.6, 0.18, { bulge: 0.12 }), L));
-        back.position.set(0, 1.55, -1.1);
+        const seat = solid(puffy(2.1, 0.75, 2.2, 0.18, { bulge: 0.12 }), L, [0, 1.0, 0.15]);
+        const back = solid(puffy(3.0, 1.6, 0.6, 0.18, { bulge: 0.12 }), L, [0, 1.55, -1.1]);
         g.add(seat, back);
         for (const s of [-1, 1]) {
-            const arm = shadowed(new THREE.Mesh(puffy(0.55, 1.25, 2.85, 0.16, { bulge: 0.1 }), L));
-            arm.position.set(s * 1.25, 1.27, -0.05);
-            g.add(arm);
+            g.add(solid(puffy(0.55, 1.25, 2.85, 0.16, { bulge: 0.1 }), L, [s * 1.25, 1.27, -0.05]));
         }
         // Telaio: due anelli rettangolari di tubo cromato e montanti.
-        const C = this.mat.chrome;
         const tube = (a, b) => {
-            const len = a.distanceTo(b);
-            const m = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, len, 24), C), true, false);
+            const m = caster(new THREE.CylinderGeometry(0.055, 0.055, a.distanceTo(b), 24), this.mat.chrome);
             m.position.addVectors(a, b).multiplyScalar(0.5);
-            m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+            m.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
             g.add(m);
         };
-        const V = (x, y, z) => new THREE.Vector3(x, y, z);
-        for (const y of [0.6, 1.9]) {
-            const hz = 1.45;
-            const hx = 1.55;
-            tube(V(-hx, y, -hz), V(hx, y, -hz));
-            tube(V(-hx, y, -hz), V(-hx, y, hz));
-            tube(V(hx, y, -hz), V(hx, y, hz));
-            if (y < 1) tube(V(-hx, y, hz), V(hx, y, hz));
-        }
-        for (const [x, z] of [[-1.55, -1.45], [1.55, -1.45], [-1.55, 1.45], [1.55, 1.45]]) {
+        const [hx, hz] = [1.55, 1.45];
+        const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
+        corners.forEach(([x, z], i) => {
+            const [nx, nz] = corners[(i + 1) % 4];
             tube(V(x, 0.05, z), V(x, 1.9, z));
-        }
+            tube(V(x, 0.6, z), V(nx, 0.6, nz));
+            if (i !== 2) tube(V(x, 1.9, z), V(nx, 1.9, nz)); // davanti, in alto, è aperta
+        });
         g.position.set(8.2, F, -4.0);
         g.rotation.y = -0.75;
         this.group.add(g);
@@ -532,44 +454,31 @@ export class Room {
 
     // --- Tavolino in vetro e acciaio, con vaso a scacchi ------------------------
     buildGlassTable() {
-        const g = new THREE.Group();
+        const g = group();
         const glass = new THREE.MeshPhysicalMaterial({
             color: "#d8efe6", roughness: 0.04, metalness: 0, transparent: true, opacity: 0.3,
             clearcoat: 1, depthWrite: false, envMapIntensity: 1.6,
         });
-        const top = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.07, 64), glass);
-        top.position.y = 1.62;
+        const top = mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.07, 64), glass, [0, 1.62, 0]);
         top.renderOrder = 2;
-        g.add(top);
-        const rim = shadowed(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.045, 16, 96), this.mat.chrome), true, false);
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = 1.55;
-        g.add(rim);
+        g.add(top, caster(new THREE.TorusGeometry(1.1, 0.045, 16, 96), this.mat.chrome, [0, 1.55, 0], [Math.PI / 2, 0, 0]));
         for (let k = 0; k < 4; k++) {
-            const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
-            const leg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.55, 24), this.mat.chrome), true, false);
-            leg.position.set(Math.cos(a) * 1.1, 0.78, Math.sin(a) * 1.1);
-            g.add(leg);
+            const a = (k / 4) * TAU + Math.PI / 4;
+            g.add(caster(new THREE.CylinderGeometry(0.05, 0.05, 1.55, 24), this.mat.chrome, [Math.cos(a) * 1.1, 0.78, Math.sin(a) * 1.1]));
         }
         // Vaso a scacchi.
-        const prof = [[0, 0], [0.32, 0], [0.42, 0.25], [0.45, 0.6], [0.32, 1.0], [0.2, 1.2], [0.24, 1.3], [0.2, 1.3]]
-            .map(([x, y]) => new THREE.Vector2(x, y));
+        const prof = [[0, 0], [0.32, 0], [0.42, 0.25], [0.45, 0.6], [0.32, 1.0], [0.2, 1.2], [0.24, 1.3], [0.2, 1.3]];
         const vaseMat = new THREE.MeshPhysicalMaterial({
             map: createCheckerTexture({ cells: 8, repeat: [3, 2] }), roughness: 0.2, clearcoat: 1,
         });
-        const vase = shadowed(new THREE.Mesh(smoothLathe(prof, 72), vaseMat));
-        vase.position.set(0.3, 1.66, -0.2);
-        g.add(vase);
+        g.add(solid(smoothLathe(prof, 72), vaseMat, [0.3, 1.66, -0.2]));
         // Due steli secchi.
         for (const [dx, h, tilt] of [[-0.05, 1.6, -0.25], [0.06, 1.9, 0.18]]) {
             const curve = new THREE.QuadraticBezierCurve3(
-                new THREE.Vector3(0, 0, 0), new THREE.Vector3(tilt * 0.4, h * 0.6, 0), new THREE.Vector3(tilt * 1.4, h, 0.1),
+                V(0, 0, 0), V(tilt * 0.4, h * 0.6, 0), V(tilt * 1.4, h, 0.1),
             );
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.015, 8), new THREE.MeshStandardMaterial({ color: "#c79a5b", roughness: 0.8 }));
-            stem.position.set(0.3 + dx, 2.9, -0.2);
-            stem.castShadow = true;
-            g.add(stem);
-            const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 16), new THREE.MeshStandardMaterial({ color: "#e8c98f", roughness: 0.9 }));
+            g.add(caster(new THREE.TubeGeometry(curve, 24, 0.015, 8), matte("#c79a5b", 0.8), [0.3 + dx, 2.9, -0.2]));
+            const head = mesh(new THREE.SphereGeometry(0.12, 24, 16), matte("#e8c98f", 0.9));
             head.scale.set(0.8, 1.4, 0.8);
             head.position.set(0.3 + dx + tilt * 1.4, 2.9 + h, -0.1);
             g.add(head);
@@ -581,7 +490,7 @@ export class Room {
 
     // --- Lampada a fungo ------------------------------------------------------
     mushroomLamp(color, scale, x, y, z, light = false) {
-        const g = new THREE.Group();
+        const g = group();
         const mat = new THREE.MeshPhysicalMaterial({
             color, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05,
             emissive: color, emissiveIntensity: 0.35,
@@ -593,8 +502,8 @@ export class Room {
         capMat.userData.emOn = 1.1;
         const stem = [[0, 0], [0.42, 0], [0.44, 0.06], [0.3, 0.14], [0.13, 0.32], [0.1, 0.7], [0.1, 1.0], [0, 1.0]];
         const cap = [[0, 1.0], [0.25, 0.98], [0.62, 0.92], [0.68, 1.0], [0.62, 1.24], [0.42, 1.42], [0, 1.5]];
-        const s = shadowed(new THREE.Mesh(smoothLathe(stem, 72), mat));
-        const c = shadowed(new THREE.Mesh(smoothLathe(cap, 72), capMat));
+        const s = solid(smoothLathe(stem, 72), mat);
+        const c = solid(smoothLathe(cap, 72), capMat);
         g.add(s, c);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
             map: this.glowTex, color, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -619,23 +528,20 @@ export class Room {
 
     // --- Tavolino rosso a molla con lampada gialla ------------------------------
     buildSpringTable() {
-        const g = new THREE.Group();
+        const g = group();
         const R = this.mat.red;
-        const top = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 72), R));
-        top.position.y = 2.05;
-        const base = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.8, 0.1, 72), R));
-        base.position.y = 0.05;
+        const top = solid(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 72), R, [0, 2.05, 0]);
+        const base = solid(new THREE.CylinderGeometry(0.75, 0.8, 0.1, 72), R, [0, 0.05, 0]);
         g.add(top, base);
         const turns = 6;
         const pts = [];
         for (let i = 0; i <= 160; i++) {
             const t = i / 160;
-            const a = t * turns * Math.PI * 2;
+            const a = t * turns * TAU;
             const r = 0.5 - Math.sin(t * Math.PI) * 0.12;
-            pts.push(new THREE.Vector3(Math.cos(a) * r, 0.1 + t * 1.9, Math.sin(a) * r));
+            pts.push(V(Math.cos(a) * r, 0.1 + t * 1.9, Math.sin(a) * r));
         }
-        const coil = shadowed(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, 0.055, 12), R));
-        g.add(coil);
+        g.add(solid(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 400, 0.055, 12), R));
         g.position.set(-6.6, F, -5.4);
         this.group.add(g);
         this.groundShadow(-6.6, -5.4, 2.2, 2.2, 0, 0.6);
@@ -648,19 +554,15 @@ export class Room {
 
     // --- Scaffale metallico con dischi e giradischi -----------------------------
     buildShelf() {
-        const g = new THREE.Group();
+        const g = group();
         const W = 5.2;
         const D = 1.4;
         const S = this.mat.steel;
         for (const [x, z] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]]) {
-            const post = shadowed(new THREE.Mesh(rbox(0.09, 3.9, 0.09, 0.03), S));
-            post.position.set(x, 1.95, z);
-            g.add(post);
+            g.add(solid(rbox(0.09, 3.9, 0.09, 0.03), S, [x, 1.95, z]));
         }
         for (const y of [0.35, 2.0, 3.85]) {
-            const shelf = shadowed(new THREE.Mesh(rbox(W + 0.12, 0.07, D + 0.1, 0.03), S));
-            shelf.position.y = y;
-            g.add(shelf);
+            g.add(solid(rbox(W + 0.12, 0.07, D + 0.1, 0.03), S, [0, y, 0]));
         }
         // Dischi in piedi sul ripiano basso.
         const sleeves = ["#ff7a1a", "#2448d0", "#f3ead8", "#d6227a", "#ffc21f", "#1a181c", "#5fa36a", "#ff8db7", "#e8432e"];
@@ -668,100 +570,66 @@ export class Room {
         let x = -W / 2 + 0.25;
         while (x < W / 2 - 0.4) {
             const t = 0.04 + rand() * 0.04;
-            const m = new THREE.Mesh(
-                rbox(t, 1.24, 1.24, 0.015, 2),
-                new THREE.MeshStandardMaterial({ color: sleeves[Math.floor(rand() * sleeves.length)], roughness: 0.7 }),
-            );
-            m.position.set(x, 0.39 + 0.62, 0);
-            m.rotation.z = (rand() - 0.5) * 0.06;
-            m.castShadow = true;
-            g.add(m);
+            g.add(caster(rbox(t, 1.24, 1.24, 0.015, 2), matte(sleeves[Math.floor(rand() * sleeves.length)], 0.7), [x, 0.39 + 0.62, 0], [0, 0, (rand() - 0.5) * 0.06]));
             x += t + 0.015;
             if (rand() < 0.08) x += 0.25;
         }
         // Ripiano centrale: pila di dischi e una copertina esposta.
         for (let k = 0; k < 6; k++) {
-            const m = new THREE.Mesh(
-                rbox(1.24, 0.05, 1.24, 0.02, 2),
-                new THREE.MeshStandardMaterial({ color: sleeves[(k * 4) % sleeves.length], roughness: 0.7 }),
-            );
-            m.position.set(-1.4, 2.06 + k * 0.05, 0);
-            m.rotation.y = (rand() - 0.5) * 0.2;
-            m.castShadow = true;
-            g.add(m);
+            g.add(caster(rbox(1.24, 0.05, 1.24, 0.02, 2), matte(sleeves[(k * 4) % sleeves.length], 0.7), [-1.4, 2.06 + k * 0.05, 0], [0, (rand() - 0.5) * 0.2, 0]));
         }
-        const cover = new THREE.Mesh(rbox(1.24, 1.24, 0.04, 0.02, 2), new THREE.MeshStandardMaterial({ map: createPosterTexture(0), roughness: 0.7 }));
-        cover.position.set(1.1, 2.66, -0.35);
-        cover.rotation.x = -0.12;
-        cover.castShadow = true;
-        g.add(cover);
+        g.add(caster(rbox(1.24, 1.24, 0.04, 0.02, 2), new THREE.MeshStandardMaterial({ map: createPosterTexture(0), roughness: 0.7 }), [1.1, 2.66, -0.35], [-0.12, 0, 0]));
         // Giradischi.
-        const plinth = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.3, 1.4, 6, 0.08), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.4 })));
-        plinth.position.set(-0.9, 4.04, 0);
-        const platter = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 72), this.mat.steel));
-        platter.position.set(-1.05, 4.22, 0);
-        const record = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 72), [
-            new THREE.MeshStandardMaterial({ color: "#0c0c0e", roughness: 0.3 }),
+        const plinth = solid(new RoundedBoxGeometry(1.9, 0.3, 1.4, 6, 0.08), matte("#f3efe8", 0.4), [-0.9, 4.04, 0]);
+        const platter = solid(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 72), this.mat.steel, [-1.05, 4.22, 0]);
+        const record = mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.02, 72), [
+            matte("#0c0c0e", 0.3),
             new THREE.MeshStandardMaterial({ map: createRecordLabel("#ff7a1a"), roughness: 0.35 }),
             new THREE.MeshStandardMaterial({ color: "#0c0c0e" }),
-        ]);
-        record.position.set(-1.05, 4.26, 0);
+        ], [-1.05, 4.26, 0]);
         this.record = record;
         // Braccio del giradischi con perno: si sposta sul disco quando suona.
-        const armPivot = new THREE.Group();
+        const armPivot = group();
         armPivot.position.set(-0.2, 4.34, -0.45);
-        const arm = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 16), this.mat.chrome));
-        arm.rotation.set(Math.PI / 2, 0, 0);
-        arm.position.set(0, 0, 0.45);
-        const head = shadowed(new THREE.Mesh(rbox(0.08, 0.05, 0.14, 0.02), this.mat.frame));
-        head.position.set(0, -0.02, 0.9);
+        const arm = solid(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 16), this.mat.chrome, [0, 0, 0.45], [Math.PI / 2, 0, 0]);
+        const head = solid(rbox(0.08, 0.05, 0.14, 0.02), this.mat.frame, [0, -0.02, 0.9]);
         armPivot.add(arm, head);
         armPivot.rotation.y = 0.35;
         this.tonearm = armPivot;
-        const turntable = new THREE.Group();
+        const turntable = group();
         turntable.add(plinth, platter, record, armPivot);
         g.add(turntable);
         this.clickable(turntable, "record");
         // Vaso di pothos con rami ricadenti.
-        const pot = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.6, 56), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.55 })));
-        pot.position.set(1.6, 4.18, 0.05);
-        g.add(pot);
+        g.add(solid(new THREE.CylinderGeometry(0.38, 0.3, 0.6, 56), matte("#f3efe8", 0.55), [1.6, 4.18, 0.05]));
         g.position.set(6.4, F, WALL_Z + 0.85);
         this.group.add(g);
         this.groundShadow(6.4, WALL_Z + 0.85, 6.2, 2.2, 0, 0.7);
         this.mushroomLamp("#ff7a1a", 0.95, 6.4 + 0.9, F + 3.89, WALL_Z + 0.85, true);
-        this.buildPothos(new THREE.Vector3(6.4 + 1.6, F + 4.45, WALL_Z + 0.9));
+        this.buildPothos(V(6.4 + 1.6, F + 4.45, WALL_Z + 0.9));
     }
 
     buildPothos(origin) {
         const tex = createPothosTexture();
-        const leafGeo = new THREE.PlaneGeometry(1, 1, 2, 3);
-        leafGeo.translate(0, 0.5, 0);
-        {
-            const p = leafGeo.attributes.position;
-            for (let i = 0; i < p.count; i++) p.setZ(i, Math.abs(p.getX(i)) * 0.25 - p.getY(i) * p.getY(i) * 0.1);
-            leafGeo.computeVertexNormals();
-        }
+        const leafGeo = leafGeometry(2, 3, 0.25, 0.1);
         const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5 });
         const vines = [
             [[0, 0, 0], [0.5, -0.2, 0.5], [0.7, -1.4, 0.75], [0.8, -2.8, 0.8], [0.6, -3.6, 0.75]],
             [[0, 0, 0], [-0.4, -0.1, 0.5], [-0.7, -0.9, 0.8], [-0.9, -1.9, 0.85]],
             [[0, 0, 0], [0.2, 0.1, 0.4], [1.0, -0.6, 0.7], [1.3, -1.6, 0.75], [1.2, -2.4, 0.7]],
-        ].map((pts) => new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z).add(origin))));
-        const stemMat = new THREE.MeshStandardMaterial({ color: "#4f7a33", roughness: 0.7 });
+        ].map((pts) => new THREE.CatmullRomCurve3(pts.map((p) => V(...p).add(origin))));
+        const stemMat = matte("#4f7a33", 0.7);
         const perVine = 13;
         const inst = new THREE.InstancedMesh(leafGeo, mat, vines.length * perVine + 8);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const e = new THREE.Euler();
-        const s = new THREE.Vector3();
-        const P = new THREE.Vector3();
+        const s = V();
+        const P = V();
         let n = 0;
         const rand = this.rand;
         vines.forEach((curve, vi) => {
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.025, 8), stemMat);
-            stem.castShadow = true;
-            this.group.add(stem);
+            this.group.add(caster(new THREE.TubeGeometry(curve, 48, 0.025, 8), stemMat));
             for (let k = 0; k < perVine; k++) {
                 curve.getPointAt(0.06 + (k / perVine) * 0.92, P);
                 const size = 0.42 - k * 0.012 + rand() * 0.08;
@@ -774,9 +642,9 @@ export class Room {
         });
         // Ciuffo sopra il vaso.
         for (let k = 0; k < 8; k++) {
-            P.copy(origin).add(new THREE.Vector3((rand() - 0.5) * 0.4, 0.05, (rand() - 0.5) * 0.4));
+            P.copy(origin).add(V((rand() - 0.5) * 0.4, 0.05, (rand() - 0.5) * 0.4));
             s.setScalar(0.45 + rand() * 0.1);
-            e.set(-0.3 - rand() * 0.6, (k / 8) * Math.PI * 2, 0);
+            e.set(-0.3 - rand() * 0.6, (k / 8) * TAU, 0);
             q.setFromEuler(e);
             m.compose(P, q, s);
             inst.setMatrixAt(n++, m);
@@ -788,15 +656,13 @@ export class Room {
 
     // --- Lampada ad arco cromata -----------------------------------------------
     buildArcLamp() {
-        const g = new THREE.Group();
-        const base = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.5, 0.75, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: "#f4f1ec", roughness: 0.22, clearcoat: 1 })));
-        base.position.set(0, 0.25, 0);
+        const g = group();
+        const base = solid(new RoundedBoxGeometry(1.1, 0.5, 0.75, 6, 0.12), new THREE.MeshPhysicalMaterial({ color: "#f4f1ec", roughness: 0.22, clearcoat: 1 }), [0, 0.25, 0]);
         g.add(base);
         const pts = [[0, 0.5, 0], [0.05, 3, 0.05], [0.4, 6.2, 0.4], [1.7, 8.2, 1.2], [3.4, 8.3, 2.1], [4.5, 7.4, 2.6], [4.8, 6.9, 2.7]];
-        const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-        const arc = shadowed(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.06, 16), this.mat.chrome));
-        g.add(arc);
-        const shade = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.85, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2.1), this.mat.chrome));
+        const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)));
+        g.add(solid(new THREE.TubeGeometry(curve, 160, 0.06, 16), this.mat.chrome));
+        const shade = solid(new THREE.SphereGeometry(0.85, 64, 24, 0, TAU, 0, Math.PI / 2.1), this.mat.chrome);
         shade.material = this.mat.chrome.clone();
         shade.material.side = THREE.DoubleSide;
         shade.position.set(4.8, 6.75, 2.7);
@@ -804,8 +670,7 @@ export class Room {
         const bulbMat = new THREE.MeshStandardMaterial({ color: "#000000", emissive: "#ffd9a8" });
         bulbMat.userData.emOff = 0.3;
         bulbMat.userData.emOn = 3;
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 20), bulbMat);
-        bulb.position.set(4.8, 6.72, 2.7);
+        const bulb = mesh(new THREE.SphereGeometry(0.28, 32, 20), bulbMat, [4.8, 6.72, 2.7]);
         g.add(bulb);
         const l = new THREE.PointLight(0xffd6a0, 0, 12, 2);
         l.position.set(4.8, 6.4, 2.7);
@@ -831,13 +696,9 @@ export class Room {
         const paper = new THREE.MeshStandardMaterial({
             color: "#fff8ee", roughness: 0.9, emissive: "#ffd9a6", emissiveIntensity: 1.1, side: THREE.DoubleSide,
         });
-        const lantern = new THREE.Mesh(new THREE.LatheGeometry(pts, 72), paper);
-        lantern.position.set(2.6, F + 7.2, -3.6);
-        lantern.castShadow = true;
+        const lantern = caster(new THREE.LatheGeometry(pts, 72), paper, [2.6, F + 7.2, -3.6]);
         this.group.add(lantern);
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, CEIL - (F + 8.2), 10), this.mat.frame);
-        cord.position.set(2.6, (CEIL + F + 8.2) / 2, -3.6);
-        this.group.add(cord);
+        this.group.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, CEIL - (F + 8.2), 10), this.mat.frame, [2.6, (CEIL + F + 8.2) / 2, -3.6]));
         paper.userData.emOff = 0.2;
         paper.userData.emOn = 1.1;
         // La lanterna fa da lucina notturna: resta accesa anche mentre Axl dorme.
@@ -863,10 +724,8 @@ export class Room {
         [[-3.9, 0], [-0.4, 1]].forEach(([x, kind]) => {
             const w = 2.4;
             const h = 3.2;
-            const frame = shadowed(new THREE.Mesh(rbox(w + 0.16, h + 0.16, 0.08, 0.035), this.mat.frame), true, true);
-            frame.position.set(x, F + 6.0, WALL_Z + 0.05);
-            const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: createPosterTexture(kind), roughness: 0.55 }));
-            art.position.set(x, F + 6.0, WALL_Z + 0.1);
+            const frame = solid(rbox(w + 0.16, h + 0.16, 0.08, 0.035), this.mat.frame, [x, F + 6.0, WALL_Z + 0.05]);
+            const art = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: createPosterTexture(kind), roughness: 0.55 }), [x, F + 6.0, WALL_Z + 0.1]);
             art.receiveShadow = true;
             this.group.add(frame, art);
         });
@@ -874,40 +733,24 @@ export class Room {
 
     // --- Monstera in vaso ---------------------------------------------------------
     buildMonstera() {
-        const g = new THREE.Group();
+        const g = group();
         const potProfile = [[0, 0], [0.75, 0], [0.9, 0.2], [0.95, 1.5], [0.88, 1.55], [0.8, 1.45], [0, 1.45]];
-        const pot = shadowed(new THREE.Mesh(
-            smoothLathe(potProfile, 72),
-            new THREE.MeshStandardMaterial({ color: "#c8653c", roughness: 0.85 }),
-        ));
-        g.add(pot);
-        const leafGeo = new THREE.PlaneGeometry(1, 1, 6, 8);
-        leafGeo.translate(0, 0.5, 0);
-        {
-            const p = leafGeo.attributes.position;
-            for (let i = 0; i < p.count; i++) {
-                const x = p.getX(i);
-                const y = p.getY(i);
-                p.setZ(i, Math.abs(x) * 0.35 - y * y * 0.35);
-            }
-            leafGeo.computeVertexNormals();
-        }
+        g.add(solid(smoothLathe(potProfile, 72), matte("#c8653c", 0.85)));
+        const leafGeo = leafGeometry(6, 8, 0.35, 0.35);
         const leafMat = new THREE.MeshStandardMaterial({ map: createMonsteraTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.45 });
-        const stemMat = new THREE.MeshStandardMaterial({ color: "#3f6b2e", roughness: 0.7 });
+        const stemMat = matte("#3f6b2e", 0.7);
         const rand = this.rand;
         const N = 9;
         for (let k = 0; k < N; k++) {
-            const a = (k / N) * Math.PI * 2 + rand() * 0.4;
+            const a = (k / N) * TAU + rand() * 0.4;
             const lean = 0.5 + rand() * 0.9;
             const h = 2.6 + rand() * 2.2;
-            const end = new THREE.Vector3(Math.cos(a) * lean * 1.6, h, Math.sin(a) * lean * 1.6);
+            const end = V(Math.cos(a) * lean * 1.6, h, Math.sin(a) * lean * 1.6);
             const curve = new THREE.QuadraticBezierCurve3(
-                new THREE.Vector3(0, 1.3, 0), new THREE.Vector3(end.x * 0.3, h * 0.75, end.z * 0.3), end,
+                V(0, 1.3, 0), V(end.x * 0.3, h * 0.75, end.z * 0.3), end,
             );
-            const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.035, 10), stemMat);
-            stem.castShadow = true;
-            g.add(stem);
-            const leaf = shadowed(new THREE.Mesh(leafGeo, leafMat));
+            g.add(caster(new THREE.TubeGeometry(curve, 24, 0.035, 10), stemMat));
+            const leaf = solid(leafGeo, leafMat);
             const size = 1.6 + rand() * 0.9;
             leaf.scale.setScalar(size);
             leaf.position.copy(end);
@@ -922,24 +765,19 @@ export class Room {
 
     // --- Orologio da parete anni '70: segna l'ora del gioco ---------------------------
     buildClock() {
-        const g = new THREE.Group();
+        const g = group();
         const R = 0.95;
-        const rim = shadowed(new THREE.Mesh(
-            new THREE.CylinderGeometry(R, R, 0.2, 96),
-            new THREE.MeshPhysicalMaterial({ color: "#ff7a1a", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
-        ), true, false);
-        rim.rotation.x = Math.PI / 2;
-        const face = new THREE.Mesh(new THREE.CircleGeometry(R * 0.84, 96), new THREE.MeshStandardMaterial({ color: "#f7f1e6", roughness: 0.6 }));
-        face.position.z = 0.102;
+        const rim = caster(new THREE.CylinderGeometry(R, R, 0.2, 96), new THREE.MeshPhysicalMaterial({ color: "#ff7a1a", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }), [0, 0, 0], [Math.PI / 2, 0, 0]);
+        const face = mesh(new THREE.CircleGeometry(R * 0.84, 96), matte("#f7f1e6", 0.6), [0, 0, 0.102]);
         face.receiveShadow = true;
         g.add(rim, face);
         // Tacche delle ore: le quattro principali più grandi e blu.
-        const dark = new THREE.MeshStandardMaterial({ color: "#1a181c", roughness: 0.5 });
-        const blue = new THREE.MeshStandardMaterial({ color: "#2448d0", roughness: 0.4 });
+        const dark = matte("#1a181c", 0.5);
+        const blue = matte("#2448d0", 0.4);
         for (let i = 0; i < 12; i++) {
             const major = i % 3 === 0;
-            const tick = new THREE.Mesh(rbox(major ? 0.08 : 0.04, major ? 0.2 : 0.11, 0.02, 0.012, 2), major ? blue : dark);
-            const a = (i / 12) * Math.PI * 2;
+            const tick = mesh(rbox(major ? 0.08 : 0.04, major ? 0.2 : 0.11, 0.02, 0.012, 2), major ? blue : dark);
+            const a = (i / 12) * TAU;
             tick.position.set(Math.sin(a) * R * 0.68, Math.cos(a) * R * 0.68, 0.11);
             tick.rotation.z = -a;
             g.add(tick);
@@ -950,24 +788,18 @@ export class Room {
         c.height = 80;
         const dateTex = new THREE.CanvasTexture(c);
         dateTex.colorSpace = THREE.SRGBColorSpace;
-        const date = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), new THREE.MeshBasicMaterial({ map: dateTex }));
-        date.position.set(0, -0.36, 0.106);
-        g.add(date);
+        g.add(mesh(new THREE.PlaneGeometry(0.34, 0.21), new THREE.MeshBasicMaterial({ map: dateTex }), [0, -0.36, 0.106]));
         // Lancette (perno al centro) e bottone rosso.
         const hand = (w, len, z) => {
             const geo = rbox(w, len, 0.025, 0.012, 2);
             geo.translate(0, len / 2 - 0.06, 0);
-            const m = shadowed(new THREE.Mesh(geo, dark), true, false);
-            m.position.z = z;
+            const m = caster(geo, dark, [0, 0, z]);
             g.add(m);
             return m;
         };
         const hour = hand(0.075, 0.48, 0.125);
         const minute = hand(0.05, 0.7, 0.145);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 32), this.mat.red);
-        cap.rotation.x = Math.PI / 2;
-        cap.position.z = 0.165;
-        g.add(cap);
+        g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 32), this.mat.red, [0, 0, 0.165], [Math.PI / 2, 0, 0]));
         g.position.set(2.9, F + 5.4, WALL_Z + 0.1);
         this.group.add(g);
         this.clock = { hour, minute, dateTex, ctx: c.getContext("2d"), label: "", realUntil: 0, real: "" };
@@ -984,8 +816,8 @@ export class Room {
     /** Muove le lancette sull'ora del gioco e aggiorna il giorno nella finestrella. */
     setClock(hour, day) {
         const k = this.clock;
-        k.hour.rotation.z = -((hour % 12) / 12) * Math.PI * 2;
-        k.minute.rotation.z = -(hour % 1) * Math.PI * 2;
+        k.hour.rotation.z = -((hour % 12) / 12) * TAU;
+        k.minute.rotation.z = -(hour % 1) * TAU;
         // Di solito la finestrella mostra il giorno del gioco; dopo un tocco, per qualche secondo, la data vera.
         const real = performance.now() < k.realUntil;
         const label = real ? k.real : String(day);
@@ -1020,7 +852,7 @@ export class Room {
             color: "#f1ebe0", roughness: 0.95, sheen: 1, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.8,
             normalMap: createBoucleNormal(), normalScale: new THREE.Vector2(1.2, 1.2),
         });
-        const pouf = shadowed(new THREE.Mesh(new THREE.LatheGeometry(pts, 72), mat));
+        const pouf = solid(new THREE.LatheGeometry(pts, 72), mat);
         // Sul bordo del tappeto, in vista: Axl ci salta sopra.
         const px = -2.85;
         const pz = -1.2;

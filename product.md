@@ -29,7 +29,7 @@ Un piccolo tamagotchi nel browser: Axl, un axolotl 3D in stile cartone, vive in 
 | **Gioco e interfaccia** | |
 | `js/game.js` | Bisogni, umori, cibi, traguardi, salvataggio |
 | `js/ui.js`, `js/input.js`, `js/interactions.js`, `js/cursors.js`, `js/icons.js` | Pulsanti e tastiera, puntatore, effetti dei tocchi, cursori, icone |
-| `js/testing.js`, `js/noise.js` | Parametri di prova; funzioni matematiche |
+| `js/testing.js`, `js/noise.js`, `js/shapes.js` | Parametri di prova; funzioni matematiche; scorciatoie per mesh e materiali |
 
 ## La mascotte
 
@@ -115,7 +115,7 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 - Il menu è una barra in alto, al centro; profilo e bisogni stanno ai lati. Axl resta sempre libero.
 - La camera segue un po' Axl: si sposta di lato e avanti/indietro con lui, con un leggero ritardo.
 - Il titolo della scheda del browser è **Axl & Me**.
-- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, S ascolta, A aspetto, T trofei, M audio).
+- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, S ascolta, A aspetto, T trofei, M audio). I pulsanti **Luci** e **Disco** sono rosa finché sono accesi; quello dell'audio sta in basso a destra. Livello, umore, sazietà e felicità sono tutti nella scheda di Axl, in alto a sinistra.
 - Rispetta la riduzione delle animazioni del sistema.
 - Qualità adattiva: meno dettagli su telefono, risoluzione ridotta se i fotogrammi calano.
 

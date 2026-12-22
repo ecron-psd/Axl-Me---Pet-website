@@ -11,6 +11,8 @@ export function mulberry32(seed) {
     };
 }
 
+export const TAU = Math.PI * 2;
+
 const smooth = (t) => t * t * (3 - 2 * t);
 
 /** Value noise 2D ripetibile (tileable) con periodo intero. */

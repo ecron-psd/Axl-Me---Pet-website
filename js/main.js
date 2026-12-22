@@ -220,6 +220,7 @@ function frame() {
     renderer.render(scene, camera);
     adaptQuality(delta);
     input.refreshCursor();
+    ui.renderSwitches();
 }
 
 window.addEventListener("resize", resize);

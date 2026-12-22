@@ -4,23 +4,23 @@
 import * as THREE from "three";
 import { faceZ, faceNormal, skullPoint } from "./head-surface.js";
 import { AXOLOTL as A } from "./character.js";
-import { smoothstep } from "./noise.js";
+import { TAU, smoothstep } from "./noise.js";
 import {
-    boot, bow, buckleGeometry, buttonGeometry, cape, collar, cuff, fabric, gridGeometry, group, lathe, leather, mesh, metal,
+    boot, bow, buckleGeometry, buttonGeometry, cape, collar, cuff, fabric, gridGeometry, lathe, leather, metal,
     onBody, rgb, skirt, starGeometry, suit,
 } from "./garments.js";
+import { V, mesh, group } from "./shapes.js";
 
 const EYE_X = A.eye.position[0];
 const EYE_Y = A.eye.position[1] - A.head.center[1];
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const GOLD = { color: "#d9a441", finish: { metalness: 0.85, roughness: 0.3, sheen: 0 } };
 
 // --- Copricapi e viso -----------------------------------------------------------------------
 /** Pezza appoggiata sul viso attorno a (cx, cy), con raggio variabile e foro opzionale. */
 function facePatch(cx, cy, inner, outer, color, liftAt = () => 0.012) {
-    const n = new THREE.Vector3();
+    const n = V();
     return mesh(gridGeometry(56, 5, (u, v) => {
-        const a = u * Math.PI * 2;
+        const a = u * TAU;
         const r = inner + (outer(a) - inner) * v;
         const x = cx + Math.cos(a) * r;
         const y = cy + Math.sin(a) * r;
@@ -32,8 +32,8 @@ const direction = (angle, elevation) => V(Math.sin(angle) * Math.cos(elevation),
 
 /** Calotta aderente al cranio. `edge(angolo)` è l'elevazione del bordo. */
 const skullCap = (color, edge, lift = 0.018) => mesh(gridGeometry(64, 16, (u, v) => {
-    const a = u * Math.PI * 2;
-    return skullPoint(direction(a, Math.PI / 2 - (Math.PI / 2 - edge(a)) * v), lift, new THREE.Vector3());
+    const a = u * TAU;
+    return skullPoint(direction(a, Math.PI / 2 - (Math.PI / 2 - edge(a)) * v), lift, V());
 }), fabric(color));
 
 /** Appoggia un oggetto piatto sul cranio. */
@@ -47,14 +47,14 @@ function onSkull(object, angle, elevation, lift = 0.02) {
 /** Cono morbido piegato in punta. */
 const bentCone = (radius, height, bend, mat) => mesh(gridGeometry(40, 24, (u, v) => {
     const r = radius * (1 - v) ** 0.9 + 0.004;
-    const a = u * Math.PI * 2;
+    const a = u * TAU;
     return V(Math.cos(a) * r + bend * v ** 2.4, height * (v - 0.25 * v ** 4), Math.sin(a) * r);
 }), mat);
 
 function wizardHat() {
     const night = "#2b3358";
     const brim = gridGeometry(64, 6, (u, v) => {
-        const a = u * Math.PI * 2;
+        const a = u * TAU;
         const r = 0.2 + 0.2 * v;
         return V(Math.cos(a) * r, 0.018 * Math.sin(a * 3) * v - 0.05 * v * v, Math.sin(a) * r * 0.86);
     });
@@ -103,7 +103,7 @@ function pirateHead() {
 function chefHat() {
     const white = fabric("#fbf7f0");
     const puffs = Array.from({ length: 8 }, (_, i) => {
-        const a = (i / 7) * Math.PI * 2;
+        const a = (i / 7) * TAU;
         const top = i === 7;
         return mesh(new THREE.SphereGeometry(top ? 0.19 : 0.13, 24, 18), white, top ? [0, 0.3, 0] : [Math.cos(a) * 0.155, 0.26, Math.sin(a) * 0.155]);
     });
@@ -131,7 +131,7 @@ function partyHat() {
     const at = (v, a, lift) => V(Math.cos(a) * (0.17 * (1 - v) + lift), 0.42 * v, Math.sin(a) * (0.17 * (1 - v) + lift));
     const spiral = new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => at((i / 39) * 0.9 + 0.03, i * 0.5, 0.006)));
     const hat = group(
-        mesh(gridGeometry(40, 20, (u, v) => at(v, u * Math.PI * 2, 0.003)), fabric("#d6227a")),
+        mesh(gridGeometry(40, 20, (u, v) => at(v, u * TAU, 0.003)), fabric("#d6227a")),
         mesh(new THREE.TubeGeometry(spiral, 160, 0.012, 6), fabric("#7ee3c6")),
         mesh(new THREE.IcosahedronGeometry(0.055, 2), fabric("#ffc21f"), [0, 0.43, 0]),
         mesh(new THREE.TorusGeometry(0.17, 0.02, 10, 40), fabric("#ffc21f"), [0, 0, 0], [Math.PI / 2, 0, 0]),

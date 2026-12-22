@@ -3,13 +3,16 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { smoothstep, clamp } from "./noise.js";
+import { softSpot } from "./textures.js";
 import { cone, chain, smin, surfaceNets } from "./organic.js";
 import { HEAD_Y, MOUTH_HALF, MOUTH_Y } from "./head-surface.js";
+import { V } from "./shapes.js";
 
-const Y_UP = new THREE.Vector3(0, 1, 0);
+const Y_UP = V(0, 1, 0);
 
 const setFloat = (geo, name, array, size) => geo.setAttribute(name, new THREE.BufferAttribute(array, size));
-const addColor = (geo) => setFloat(geo, "color", new Float32Array(geo.attributes.position.count * 3), 3);
+/** Spazio per i colori dei vertici: li riempie setMorph. */
+export const addColor = (geo) => setFloat(geo, "color", new Float32Array(geo.attributes.position.count * 3), 3);
 
 /**
  * Mano o piede in un solo volume: polso, palmo e dita sono fusi come la pelle del corpo.
@@ -87,8 +90,8 @@ export const footGeometry = (low) => extremity({
 function taperedTube(curve, rings, radial, radiusAt) {
     const geo = new THREE.TubeGeometry(curve, rings - 1, 1, radial);
     const pos = geo.attributes.position;
-    const c = new THREE.Vector3();
-    const v = new THREE.Vector3();
+    const c = V();
+    const v = V();
     for (let i = 0; i < pos.count; i++) {
         const t = Math.floor(i / (radial + 1)) / (rings - 1);
         curve.getPointAt(t, c);
@@ -106,7 +109,7 @@ function filament(base, tangent, side, len, jitter) {
     geo.translate(0, len / 2, 0);
     const pos = geo.attributes.position;
     const along = Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i) / len);
-    const dir = new THREE.Vector3(-tangent.y * side, tangent.x * side, 0).normalize().multiplyScalar(0.8).addScaledVector(tangent, 0.6);
+    const dir = V(-tangent.y * side, tangent.x * side, 0).normalize().multiplyScalar(0.8).addScaledVector(tangent, 0.6);
     dir.z += jitter * 0.5;
     geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y_UP, dir.normalize()));
     for (let i = 0; i < pos.count; i++) {
@@ -123,8 +126,8 @@ export function gillGeometry(L, side, filaments) {
     const RINGS = 20;
     const RADIAL = 8;
     const curve = new THREE.CubicBezierCurve3(
-        new THREE.Vector3(0, 0, 0), new THREE.Vector3(L * 0.4, -side * L * 0.1, 0.01),
-        new THREE.Vector3(L * 0.8, side * L * 0.02, -0.02), new THREE.Vector3(L * 0.98, side * L * 0.3, -0.05),
+        V(0, 0, 0), V(L * 0.4, -side * L * 0.1, 0.01),
+        V(L * 0.8, side * L * 0.02, -0.02), V(L * 0.98, side * L * 0.3, -0.05),
     );
     const stem = taperedTube(curve, RINGS, RADIAL, (t) => 0.004 + 0.052 * (1 - t) ** 1.3);
     setFloat(stem, "tint", Float32Array.from({ length: stem.attributes.position.count }, (_, i) =>
@@ -146,20 +149,7 @@ export function gillGeometry(L, side, filaments) {
 }
 
 /** Alone morbido per il rossore delle guance. */
-export function blushTexture() {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.45, "rgba(255,255,255,0.55)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-}
+export const blushTexture = () => softSpot(64, "255,255,255", [[0, 1], [0.45, 0.55], [1, 0]]);
 
 // --- Materiali ------------------------------------------------------------------------
 /** Inserisce codice prima o dopo un blocco standard dello shader di three.js. */
@@ -210,8 +200,8 @@ export function skinMaterial() {
         uLip: { value: new THREE.Color() },
         uInside: { value: new THREE.Color() },
         uTongue: { value: new THREE.Color() },
-        uJiggleBody: { value: new THREE.Vector3() },
-        uJiggleHead: { value: new THREE.Vector3() },
+        uJiggleBody: { value: V() },
+        uJiggleHead: { value: V() },
     };
     const mat = withRim(new THREE.MeshPhysicalMaterial({
         vertexColors: true, roughness: 0.6, clearcoat: 0.18, clearcoatRoughness: 0.5,

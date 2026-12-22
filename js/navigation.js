@@ -1,5 +1,7 @@
 // Percorsi sul pavimento: aggira gli ostacoli rotondi della stanza.
 // Se la via è libera si va dritti; altrimenti si cerca la strada su una griglia.
+import { clamp } from "./noise.js";
+
 const CELL = 0.25;
 const NEIGHBOURS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.42], [1, -1, 1.42], [-1, 1, 1.42], [-1, -1, 1.42]];
 
@@ -9,7 +11,7 @@ function clearLine(a, b, circles) {
     const dz = b.z - a.z;
     const len2 = dx * dx + dz * dz || 1e-6;
     return circles.every((c) => {
-        const t = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.z - a.z) * dz) / len2));
+        const t = clamp(((c.x - a.x) * dx + (c.z - a.z) * dz) / len2, 0, 1);
         return Math.hypot(a.x + dx * t - c.x, a.z + dz * t - c.z) >= c.r;
     });
 }

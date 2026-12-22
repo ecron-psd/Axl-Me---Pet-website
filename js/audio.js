@@ -2,7 +2,9 @@
 import { mulberry32 } from "./noise.js";
 import { SONGS } from "./songs.js";
 import { Piano } from "./piano.js";
+
 const rnd = (a, b) => a + Math.random() * (b - a);
+const noiseSample = () => Math.random() * 2 - 1;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 // Le 7 pernacchie di Axl: suoni fissi, sempre uguali, ognuno con il suo carattere.
@@ -77,8 +79,7 @@ export class Sound {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         this.ctx = new AC();
-        this.master = this.ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.7;
+        this.master = this.gain(this.muted ? 0 : 0.7);
         this.master.connect(this.ctx.destination);
         this.startAmbient();
         if (this.musicOn) this.startMusicNodes();
@@ -92,26 +93,48 @@ export class Sound {
         if (this.master) this.master.gain.setTargetAtTime(muted ? 0 : 0.7, this.ctx.currentTime, 0.05);
     }
 
+    // --- Pezzi di Web Audio ----------------------------------------------------------
+    /** Buffer lungo `seconds`, riempito campione per campione. */
+    buffer(seconds, sample) {
+        const { sampleRate } = this.ctx;
+        const length = Math.ceil(seconds * sampleRate);
+        const buffer = this.ctx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) data[i] = sample(i);
+        return buffer;
+    }
+
+    source(buffer, loop = false) {
+        const node = this.ctx.createBufferSource();
+        node.buffer = buffer;
+        node.loop = loop;
+        return node;
+    }
+
+    filter(type, frequency, q = 1, gain = 0) {
+        const node = this.ctx.createBiquadFilter();
+        node.type = type;
+        node.frequency.value = frequency;
+        node.Q.value = q;
+        node.gain.value = gain;
+        return node;
+    }
+
+    gain(value) {
+        const node = this.ctx.createGain();
+        node.gain.value = value;
+        return node;
+    }
+
+    /** Rumore marrone filtrato: il brusio tenue della stanza. */
     startAmbient() {
-        // Rumore marrone filtrato: il brusio tenue della stanza.
-        const ctx = this.ctx;
-        const len = ctx.sampleRate * 4;
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const d = buf.getChannelData(0);
         let last = 0;
-        for (let i = 0; i < len; i++) {
-            last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-            d[i] = last * 3.5;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        const lp = ctx.createBiquadFilter();
-        lp.type = "lowpass";
-        lp.frequency.value = 420;
-        const g = ctx.createGain();
-        g.gain.value = 0.045;
-        src.connect(lp).connect(g).connect(this.master);
+        const brown = this.buffer(4, () => {
+            last = (last + 0.02 * noiseSample()) / 1.02;
+            return last * 3.5;
+        });
+        const src = this.source(brown, true);
+        src.connect(this.filter("lowpass", 420)).connect(this.gain(0.045)).connect(this.master);
         src.start();
     }
 
@@ -128,12 +151,8 @@ export class Sound {
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         let node = o;
         if (q) {
-            const f = this.ctx.createBiquadFilter();
-            f.type = "bandpass";
-            f.frequency.value = from;
-            f.Q.value = q;
-            o.connect(f);
-            node = f;
+            node = this.filter("bandpass", from, q);
+            o.connect(node);
         }
         node.connect(g).connect(out || this.master);
         o.start(t);
@@ -142,24 +161,13 @@ export class Sound {
 
     noise({ dur = 0.1, gain = 0.2, type = "bandpass", freq = 1000, q = 1, at = null, out = null }) {
         if (!this.ctx || this.muted) return;
-        const ctx = this.ctx;
-        const t = at ?? ctx.currentTime;
-        if (!this.noiseBuf) {
-            const len = ctx.sampleRate;
-            this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-            const d = this.noiseBuf.getChannelData(0);
-            for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = this.noiseBuf;
-        const f = ctx.createBiquadFilter();
-        f.type = type;
-        f.frequency.value = freq;
-        f.Q.value = q;
-        const g = ctx.createGain();
+        const t = at ?? this.ctx.currentTime;
+        this.noiseBuffer ??= this.buffer(1, noiseSample);
+        const src = this.source(this.noiseBuffer);
+        const g = this.ctx.createGain();
         g.gain.setValueAtTime(gain, t);
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        src.connect(f).connect(g).connect(out || this.master);
+        src.connect(this.filter(type, freq, q)).connect(g).connect(out || this.master);
         src.start(t, Math.random() * 0.5);
         src.stop(t + dur + 0.02);
     }
@@ -190,7 +198,7 @@ export class Sound {
 
     purr() {
         this.tone({ type: "sawtooth", from: 95, to: 80, dur: 0.35, gain: 0.08, q: 4 });
-        this.tone({ type: "sine", from: 740, to: 880, dur: 0.18, gain: 0.08, delay: 0.08 });
+        this.tone({ from: 740, to: 880, dur: 0.18, gain: 0.08, delay: 0.08 });
     }
 
     nope() {
@@ -217,13 +225,13 @@ export class Sound {
     /** Barra dello xilofono (0–7, scala di Do). */
     xylo(i) {
         const f = midi([72, 74, 76, 77, 79, 81, 83, 84][i]);
-        this.tone({ type: "sine", from: f, dur: 0.7, gain: 0.26 });
-        this.tone({ type: "sine", from: f * 3.93, dur: 0.12, gain: 0.08 });
+        this.tone({ from: f, dur: 0.7, gain: 0.26 });
+        this.tone({ from: f * 3.93, dur: 0.12, gain: 0.08 });
         this.noise({ dur: 0.015, gain: 0.1, freq: 3500, q: 1 });
     }
 
     boing() {
-        this.tone({ type: "sine", from: 180, to: 520, dur: 0.28, gain: 0.25 });
+        this.tone({ from: 180, to: 520, dur: 0.28, gain: 0.25 });
         this.tone({ type: "triangle", from: 360, to: 900, dur: 0.22, gain: 0.06, delay: 0.02 });
     }
 
@@ -245,28 +253,14 @@ export class Sound {
      * Restituisce il tipo uscito.
      */
     fart() {
-        const kinds = Object.keys(FART_KINDS).filter((k) => k !== this.lastFart);
-        const kind = pick(kinds);
+        const kind = pick(Object.keys(FART_KINDS).filter((k) => k !== this.lastFart));
         this.lastFart = kind;
         if (!this.ctx || this.muted) return kind;
         const P = FART_KINDS[kind];
         this.fartCache ||= new Map();
         if (!this.fartCache.has(kind)) this.fartCache.set(kind, this.renderFart(P));
-        const ctx = this.ctx;
-        const src = ctx.createBufferSource();
-        src.buffer = this.fartCache.get(kind);
-        const body = ctx.createBiquadFilter();
-        body.type = "peaking";
-        body.frequency.value = P.body;
-        body.Q.value = 1.3;
-        body.gain.value = 7;
-        const lp = ctx.createBiquadFilter();
-        lp.type = "lowpass";
-        lp.frequency.value = P.tone;
-        lp.Q.value = 0.9;
-        const g = ctx.createGain();
-        g.gain.value = 0.85;
-        src.connect(body).connect(lp).connect(g).connect(this.master);
+        const src = this.source(this.fartCache.get(kind));
+        src.connect(this.filter("peaking", P.body, 1.3, 7)).connect(this.filter("lowpass", P.tone, 0.9)).connect(this.gain(0.85)).connect(this.master);
         src.start();
         return kind;
     }
@@ -391,25 +385,12 @@ export class Sound {
     startMusicNodes() {
         this.stopMusicNodes();
         const ctx = this.ctx;
-        this.musicBus = ctx.createGain();
-        this.musicBus.gain.value = 0.0001;
+        this.musicBus = this.gain(0.0001);
         this.musicBus.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 0.6);
         // Un velo di "vinile": fruscio e crepitii.
-        const len = ctx.sampleRate * 2;
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const dd = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) dd[i] = Math.random() < 0.0008 ? rnd(-0.8, 0.8) : (Math.random() * 2 - 1) * 0.02;
-        const crackle = ctx.createBufferSource();
-        crackle.buffer = buf;
-        crackle.loop = true;
-        const hp = ctx.createBiquadFilter();
-        hp.type = "highpass";
-        hp.frequency.value = 1500;
-        const cg = ctx.createGain();
-        cg.gain.value = 0.25;
-        crackle.connect(hp).connect(cg).connect(this.musicBus);
-        crackle.start();
-        this.crackle = crackle;
+        this.crackle = this.source(this.buffer(2, () => (Math.random() < 0.0008 ? rnd(-0.8, 0.8) : noiseSample() * 0.02)), true);
+        this.crackle.connect(this.filter("highpass", 1500)).connect(this.gain(0.25)).connect(this.musicBus);
+        this.crackle.start();
         this.musicBus.connect(this.master);
         this.piano ??= new Piano(ctx);
         this.piano.output.disconnect();
@@ -494,14 +475,14 @@ export class Sound {
         // Piano elettrico: accordi in levare, sincopati.
         if (s === 2 || s === 7 || s === 10 || s === 15) {
             for (const nn of chord) {
-                this.tone({ type: "sine", from: midi(nn), dur: sd * 3.2, gain: 0.06, at: t, out });
+                this.tone({ from: midi(nn), dur: sd * 3.2, gain: 0.06, at: t, out });
                 this.tone({ type: "triangle", from: midi(nn + 12), dur: sd * 1.5, gain: 0.015, at: t, out });
             }
         }
         // Melodia: note della pentatonica, a caso ma sempre in tono.
         if (s % 2 === 0 && Math.random() < 0.32) {
             const note = pick(SCALE);
-            this.tone({ type: "sine", from: midi(note), to: midi(note) * 0.995, dur: sd * rnd(1.5, 3.5), gain: 0.07, at: t, out });
+            this.tone({ from: midi(note), to: midi(note) * 0.995, dur: sd * rnd(1.5, 3.5), gain: 0.07, at: t, out });
         }
     }
 }

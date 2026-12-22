@@ -2,6 +2,7 @@
 // stati d'animo positivi e negativi (ognuno con la sua cura), cibi con gusti personali,
 // orologio di gioco con giorni che passano, esperienza, livelli, aspetto e traguardi.
 import { MORPHS } from "./character.js";
+import { clamp } from "./noise.js";
 import { COSTUME_LIST, isCostume } from "./costumes.js";
 
 const SAVE_KEY = "axo-save-v1";
@@ -95,13 +96,12 @@ const FLOAT_COLORS = {
 };
 
 const xpForLevel = (level) => 60 + level * 40;
-const clamp100 = (v) => Math.max(0, Math.min(100, v));
+const randomKey = (keys) => keys[Math.floor(Math.random() * keys.length)];
 
 function pickTastes() {
     const all = Object.keys(FOODS);
-    const fav = all[Math.floor(Math.random() * all.length)];
-    const others = all.filter((k) => k !== fav && !FOODS[k].sweet);
-    return { favorite: fav, disliked: others[Math.floor(Math.random() * others.length)] };
+    const favorite = randomKey(all);
+    return { favorite, disliked: randomKey(all.filter((k) => k !== favorite && !FOODS[k].sweet)) };
 }
 
 function defaultState() {
@@ -220,29 +220,29 @@ export class Game {
     }
 
     get mood() {
-        const { hunger, happiness, boredom, anger, bloat } = this.state;
-        const pick = (key) => ({ key, ...MOODS[key] });
-        if (this.asleep) return pick("asleep");
-        if (this.feeling && this.feeling.until > this.time) return pick(this.feeling.key);
-        if (anger >= 40) return pick("angry");
-        if (bloat >= 50) return pick("bloated");
-        if (hunger < 25) return pick("hungry");
-        if (happiness < 30) return pick("sad");
-        if (this.isBedtime) return pick("sleepy");
-        if (boredom >= 60) return pick("bored");
-        if (hunger >= 92) return pick("full");
-        if (hunger > 75 && happiness > 82) return pick("ecstatic");
-        if (happiness > 55) return pick("happy");
-        return pick("calm");
+        return this.moodOf(this.asleep ? "asleep" : this.feeling?.until > this.time ? this.feeling.key : this.conditionKey);
     }
 
     /** Lo stato di fondo, ignorando le emozioni passeggere. */
     get condition() {
-        const f = this.feeling;
-        this.feeling = null;
-        const m = this.mood;
-        this.feeling = f;
-        return m;
+        return this.moodOf(this.asleep ? "asleep" : this.conditionKey);
+    }
+
+    moodOf(key) {
+        return { key, ...MOODS[key] };
+    }
+
+    get conditionKey() {
+        const { hunger, happiness, boredom, anger, bloat } = this.state;
+        if (anger >= 40) return "angry";
+        if (bloat >= 50) return "bloated";
+        if (hunger < 25) return "hungry";
+        if (happiness < 30) return "sad";
+        if (this.isBedtime) return "sleepy";
+        if (boredom >= 60) return "bored";
+        if (hunger >= 92) return "full";
+        if (hunger > 75 && happiness > 82) return "ecstatic";
+        return happiness > 55 ? "happy" : "calm";
     }
 
     updateMood() {
@@ -261,7 +261,7 @@ export class Game {
     /** Un fastidio: la rabbia sale e il conto alla rovescia per calmarsi riparte. */
     annoy(amount) {
         const s = this.state;
-        s.anger = clamp100(s.anger + amount);
+        this.shift("anger", amount);
         this.calmFor = 0;
         if (s.anger >= 40) this.feeling = null;
         this.updateMood();
@@ -278,9 +278,9 @@ export class Game {
             // La notte dura poco (il tempo corre) ma la sazietà cala lo stesso: al mattino ha un po' di fame.
             h = s.hunger > NIGHT_FLOOR ? NIGHT_HUNGER * HOURS_PER_SECOND * SLEEP_SPEEDUP : 0;
             p = s.hunger > 25 ? -0.04 : p * 0.3;
-            s.boredom = Math.max(0, s.boredom - dt * 1.2);
-            s.anger = Math.max(0, s.anger - dt * 5);
-            s.bloat = Math.max(0, s.bloat - dt * 1);
+            this.shift("boredom", -dt * 1.2);
+            this.shift("anger", -dt * 5);
+            this.shift("bloat", -dt * 1);
         } else {
             const mult = {
                 hungry: 2.2, bored: 1.8, angry: 2.5, bloated: 1.6, sleepy: 1.3, sad: 1,
@@ -290,16 +290,16 @@ export class Game {
             if (mood === "joy" || mood === "playful" || mood === "dancing") h *= 1.3; // l'allegria mette appetito
             if (mood === "sad") h *= 0.8; // la tristezza toglie l'appetito
             // Noia: sale col tempo, scende solo giocando (o ballando).
-            s.boredom = dancing ? Math.max(0, s.boredom - dt * 5) : Math.min(100, s.boredom + dt * BORED_RATE);
+            this.shift("boredom", dt * (dancing ? -5 : BORED_RATE));
             // Rabbia: passa se lo si lascia in pace (6 s senza fastidi), molto più in fretta con la musica.
             const calming = (this.calmFor > 6 ? 3.5 : 0) + (this.music ? 6 : 0);
-            s.anger = Math.max(0, s.anger - dt * calming);
+            this.shift("anger", -dt * calming);
             // Mal di pancia: si digerisce piano piano.
-            s.bloat = Math.max(0, s.bloat - dt * 0.35);
-            if (dancing) s.happiness = clamp100(s.happiness + dt * 0.4);
+            this.shift("bloat", -dt * 0.35);
+            if (dancing) this.shift("happiness", dt * 0.4);
         }
-        s.hunger = clamp100(s.hunger - dt * h);
-        s.happiness = clamp100(s.happiness - dt * p);
+        this.shift("hunger", -dt * h);
+        this.shift("happiness", -dt * p);
         if (this.feeling && this.feeling.until <= this.time) this.feeling = null;
         this.updateMood();
 
@@ -327,8 +327,13 @@ export class Game {
         this.render();
     }
 
+    /** Alza o abbassa un valore, sempre tra 0 e 100. */
+    shift(key, delta) {
+        this.state[key] = clamp(this.state[key] + delta, 0, 100);
+    }
+
     changeNeed(key, delta) {
-        this.state[key] = clamp100(this.state[key] + delta);
+        this.shift(key, delta);
         this.render();
     }
 
@@ -342,10 +347,10 @@ export class Game {
         const wasHungry = s.hunger < 45;
         const wasFull = s.hunger > 82;
         s.eaten++;
-        s.boredom = Math.max(0, s.boredom - 5);
+        this.shift("boredom", -5);
         this.changeNeed("hunger", f.hunger);
         this.changeNeed("happiness", f.happy + (wasHungry ? 4 : 0));
-        if (wasFull) s.bloat = clamp100(s.bloat + 30 + f.hunger);
+        if (wasFull) this.shift("bloat", 30 + f.hunger);
         let reaction = "ok";
         if (foodKey === s.favorite) {
             reaction = "love";
@@ -367,11 +372,11 @@ export class Game {
             if (s.anger < 40) this.feel("disgusted", 3);
         } else if (f.sweet) {
             reaction = "sweet";
-            s.anger = Math.max(0, s.anger - 55);
+            this.shift("anger", -55);
             // Troppi dolci di fila: mal di pancia.
             this.sweetTimes = this.sweetTimes.filter((t) => this.time - t < 60);
             this.sweetTimes.push(this.time);
-            if (this.sweetTimes.length >= 3) s.bloat = clamp100(s.bloat + 40);
+            if (this.sweetTimes.length >= 3) this.shift("bloat", 40);
             this.feel("joy", 4);
         } else if (wasHungry) {
             this.feel("joy", 5);
@@ -415,7 +420,7 @@ export class Game {
         const sad = this.condition.key === "sad";
         const head = zone === "head";
         this.changeNeed("happiness", head ? (sad ? 10 : 6) : 3);
-        s.boredom = Math.max(0, s.boredom - 3);
+        this.shift("boredom", -3);
         this.addXP(head ? 3 : 2);
         this.floatText(screen, "♥", "heart");
         if (s.pets >= 15) this.unlock("coccolone");
@@ -436,7 +441,7 @@ export class Game {
         this.floatText(screen, word, "fart");
         this.unlock("pancia");
         if (relief) {
-            s.bloat = Math.max(0, s.bloat - 45);
+            this.shift("bloat", -45);
             this.changeNeed("happiness", 8);
             this.feel("relieved", 4);
         } else {
@@ -450,13 +455,13 @@ export class Game {
     played(kind, screen) {
         const s = this.state;
         const cfg = { ball: [22, 4, 5], pouf: [35, 6, 8], pearl: [18, 4, 15], bag: [30, 6, 8], xylo: [30, 6, 8], sofa: [8, 4, 4], mirror: [15, 6, 5] }[kind] || [10, 2, 2];
-        s.boredom = Math.max(0, s.boredom - cfg[0]);
+        this.shift("boredom", -cfg[0]);
         this.changeNeed("happiness", cfg[1]);
         this.addXP(cfg[2], screen);
         if (s.anger < 40) this.feel("playful", 5);
         if (kind === "ball" && ++s.kicks >= 5) this.unlock("calciatore");
         // Al sacco la rabbia si scarica.
-        if (kind === "bag") s.anger = Math.max(0, s.anger - 45);
+        if (kind === "bag") this.shift("anger", -45);
         const reward = { pouf: "trampolino", bag: "pugile", xylo: "musicista", sofa: "divano", mirror: "vanitoso" }[kind];
         if (reward) this.unlock(reward);
         if (kind === "pearl" && ++s.pearls >= 5) this.unlock("perle");
@@ -531,12 +536,11 @@ export class Game {
         e["mood-dot"].dataset.tone = { ecstatic: "gold", dancing: "gold", asleep: "night" }[mood.key] ?? (mood.bad ? "bad" : "good");
         e["mood-cure"].textContent = mood.cure || "";
         e["mood-cure"].hidden = !mood.cure;
-        e["hunger-bar"].style.transform = `scaleX(${s.hunger / 100})`;
-        e["happy-bar"].style.transform = `scaleX(${s.happiness / 100})`;
-        e["hunger-bar"].parentElement.dataset.low = s.hunger < 25;
-        e["happy-bar"].parentElement.dataset.low = s.happiness < 30;
-        e["hunger-val"].textContent = Math.round(s.hunger);
-        e["happy-val"].textContent = Math.round(s.happiness);
+        for (const [id, value, low] of [["hunger", s.hunger, 25], ["happy", s.happiness, 30]]) {
+            e[`${id}-bar`].style.transform = `scaleX(${value / 100})`;
+            e[`${id}-bar`].parentElement.dataset.low = value < low;
+            e[`${id}-val`].textContent = Math.round(value);
+        }
         const start = new Date(s.startDate).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
         e.since.textContent = `Insieme dal ${start}`;
     }

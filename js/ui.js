@@ -114,6 +114,7 @@ export class UI {
     run(action) {
         this.world.sound.unlock();
         this.actions[action]?.();
+        this.renderSwitches();
     }
 
     onKey(e) {
@@ -218,6 +219,15 @@ export class UI {
     renderMute() {
         const { muted } = this.world.sound;
         this.muteButton.setAttribute("aria-pressed", String(!muted));
-        this.muteButton.querySelector("[data-label]").textContent = muted ? "Muto" : "Audio";
+        this.muteButton.title = muted ? "Riattiva l'audio (M)" : "Togli l'audio (M)";
+    }
+
+    /** Luci e Disco sono rosa finché sono accesi, chiunque li abbia accesi (anche la sera, da sole). */
+    renderSwitches() {
+        const { env, sound } = this.world;
+        for (const [id, on] of [["btn-lights", env.lightsAreOn], ["btn-music", sound.musicOn]]) {
+            const button = document.getElementById(id);
+            if (button.ariaPressed !== String(on)) button.ariaPressed = String(on);
+        }
     }
 }

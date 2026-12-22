@@ -1,10 +1,9 @@
 // Pose, umori, gesti e balli di Axl: solo dati. axolotl.js li mescola e li anima.
 // Unità del personaggio (1 = larghezza della testa), Y in alto, +Z in avanti.
 import * as THREE from "three";
-import { smoothstep, clamp } from "./noise.js";
+import { TAU, smoothstep, clamp } from "./noise.js";
 
 const { lerp } = THREE.MathUtils;
-const TAU = Math.PI * 2;
 
 // Velocità con cui ogni parte insegue la posa: il corpo parte, le estremità seguono.
 const LAMBDA = {

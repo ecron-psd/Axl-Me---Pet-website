@@ -1,26 +1,35 @@
-// Funzioni di base per le texture procedurali (usate dalla stanza) e sprite morbido.
-// Axl non usa texture: i suoi colori sono in character.js.
+// Funzioni di base per le texture procedurali (usate dalla stanza) e macchie sfumate.
+// La pelle di Axl non usa texture: i suoi colori sono in character.js.
 import * as THREE from "three";
+import { TAU } from "./noise.js";
 
-export function canvas(w, h) {
+/** Foglio da disegno: restituisce il contesto 2D (la tela è `ctx.canvas`). */
+export function drawing(w, h = w) {
     const c = document.createElement("canvas");
     c.width = w;
     c.height = h;
-    return c;
+    return c.getContext("2d");
 }
 
-export function finishTexture(c, { srgb = false, repeat = [1, 1], wrap = true } = {}) {
-    const t = new THREE.CanvasTexture(c);
+export function disc(ctx, x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+}
+
+export function finishTexture(ctx, { srgb = false, repeat = [1, 1], wrap = true } = {}) {
+    const t = new THREE.CanvasTexture(ctx.canvas);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(...repeat);
     t.anisotropy = 8;
-    t.needsUpdate = true;
     return t;
 }
 
-/** Converte una mappa d'altezza (tileable) in normal map. */
-export function heightToNormal(height, size, strength, ctx) {
+/** Normal map da una mappa d'altezza ripetibile. */
+export function normalTexture(height, size, strength, options) {
+    const ctx = drawing(size);
     const img = ctx.createImageData(size, size);
     const d = img.data;
     const at = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
@@ -29,32 +38,21 @@ export function heightToNormal(height, size, strength, ctx) {
             const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
             const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
             // Convenzione OpenGL: la riga 0 del canvas corrisponde a v = 1.
-            let nx = -dx;
-            let ny = dy;
-            let nz = 1;
-            const len = Math.hypot(nx, ny, nz);
-            nx /= len; ny /= len; nz /= len;
-            const i = (y * size + x) * 4;
-            d[i] = (nx * 0.5 + 0.5) * 255;
-            d[i + 1] = (ny * 0.5 + 0.5) * 255;
-            d[i + 2] = (nz * 0.5 + 0.5) * 255;
-            d[i + 3] = 255;
+            const len = Math.hypot(dx, dy, 1);
+            d.set([-dx, dy, 1].map((n) => (n / len * 0.5 + 0.5) * 255).concat(255), (y * size + x) * 4);
         }
     }
     ctx.putImageData(img, 0, 0);
+    return finishTexture(ctx, options);
 }
 
-/** Sprite morbido per particelle e bolle. */
-export function createSoftSprite() {
-    const c = canvas(64, 64);
-    const ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.35, "rgba(255,255,255,0.45)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
+/** Macchia tonda che sfuma verso il bordo; stops: [posizione, opacità]. */
+export function softSpot(size, rgb, stops) {
+    const ctx = drawing(size);
+    const half = size / 2;
+    const g = ctx.createRadialGradient(half, half, 0, half, half, half);
+    for (const [at, alpha] of stops) g.addColorStop(at, `rgba(${rgb},${alpha})`);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+    ctx.fillRect(0, 0, size, size);
+    return finishTexture(ctx, { srgb: true, wrap: false });
 }

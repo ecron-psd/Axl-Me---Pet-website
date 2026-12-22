@@ -3,18 +3,12 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { createBall } from "./toys.js";
 import { clamp } from "./noise.js";
+import { V, matte, solid } from "./shapes.js";
 
-const _axis = new THREE.Vector3();
+const _axis = V();
 const _q = new THREE.Quaternion();
 
 const gloss = (color, roughness = 0.32) => new THREE.MeshPhysicalMaterial({ color, roughness, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-
-function part(geo, mat, x = 0, y = 0, z = 0) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = m.receiveShadow = true;
-    return m;
-}
 
 // --- Palla ------------------------------------------------------------------------------
 const BALL_R = 0.42;
@@ -24,7 +18,7 @@ export class Ball {
         this.env = env;
         this.mesh = createBall(BALL_R);
         this.pos = this.mesh.position;
-        this.vel = new THREE.Vector3();
+        this.vel = V();
         this.pos.set(1.9, env.floorAt(1.9, 1.2) + BALL_R, 1.2);
         this.area = { minX: -4.4, maxX: 4.4, minZ: -2.3, maxZ: 2.2 };
     }
@@ -96,17 +90,17 @@ export class PunchingBag {
         const black = gloss("#1a181c", 0.45);
         const red = gloss("#d5241c");
         const white = gloss("#f7f1e6", 0.5);
-        const base = part(new THREE.CylinderGeometry(0.52, 0.62, 0.16, 48), black, 0, 0.08, 0);
-        const coil = new THREE.CatmullRomCurve3(Array.from({ length: 60 }, (_, i) => new THREE.Vector3(Math.cos(i * 0.7) * 0.1, i * 0.0062, Math.sin(i * 0.7) * 0.1)));
-        const spring = part(new THREE.TubeGeometry(coil, 240, 0.022, 8), new THREE.MeshStandardMaterial({ color: "#c9ccd1", metalness: 0.85, roughness: 0.3 }), 0, 0.16, 0);
+        const base = solid(new THREE.CylinderGeometry(0.52, 0.62, 0.16, 48), black, [0, 0.08, 0]);
+        const coil = new THREE.CatmullRomCurve3(Array.from({ length: 60 }, (_, i) => V(Math.cos(i * 0.7) * 0.1, i * 0.0062, Math.sin(i * 0.7) * 0.1)));
+        const spring = solid(new THREE.TubeGeometry(coil, 240, 0.022, 8), new THREE.MeshStandardMaterial({ color: "#c9ccd1", metalness: 0.85, roughness: 0.3 }), [0, 0.16, 0]);
         // Tutto quello che sta sopra la molla oscilla attorno a questo perno.
         this.pivot = new THREE.Group();
         this.pivot.position.y = 0.2;
         this.pivot.add(
-            part(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 20), black, 0, 0.45, 0),
-            part(new THREE.CapsuleGeometry(0.4, 0.62, 16, 48), red, 0, 1.3, 0),
-            part(new THREE.CylinderGeometry(0.408, 0.408, 0.1, 48), white, 0, 1.52, 0),
-            part(new THREE.CylinderGeometry(0.408, 0.408, 0.1, 48), white, 0, 1.08, 0),
+            solid(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 20), black, [0, 0.45, 0]),
+            solid(new THREE.CapsuleGeometry(0.4, 0.62, 16, 48), red, [0, 1.3, 0]),
+            solid(new THREE.CylinderGeometry(0.408, 0.408, 0.1, 48), white, [0, 1.52, 0]),
+            solid(new THREE.CylinderGeometry(0.408, 0.408, 0.1, 48), white, [0, 1.08, 0]),
         );
         this.object.add(base, spring, this.pivot);
         this.tilt = new THREE.Vector2();
@@ -142,22 +136,22 @@ export class Xylophone {
         Object.assign(this, { x, z, r: 0.65, kind: "xylo" });
         this.object = new THREE.Group();
         this.object.position.set(x, env.floorAt(x, z), z);
-        const wood = new THREE.MeshStandardMaterial({ color: "#c79a5b", roughness: 0.6 });
+        const wood = matte("#c79a5b", 0.6);
         const peg = gloss("#f7f1e6");
         for (const s of [-1, 1]) {
-            const rail = part(new RoundedBoxGeometry(1.42, 0.08, 0.08, 3, 0.03), wood, 0, BAR_Y - 0.07, s * 0.16);
+            const rail = solid(new RoundedBoxGeometry(1.42, 0.08, 0.08, 3, 0.03), wood, [0, BAR_Y - 0.07, s * 0.16]);
             rail.rotation.y = s * 0.07;
             this.object.add(rail);
             for (const e of [-1, 1]) {
-                const leg = part(new THREE.CylinderGeometry(0.04, 0.03, BAR_Y - 0.07, 16), wood, e * 0.6, (BAR_Y - 0.07) / 2, s * 0.2);
+                const leg = solid(new THREE.CylinderGeometry(0.04, 0.03, BAR_Y - 0.07, 16), wood, [e * 0.6, (BAR_Y - 0.07) / 2, s * 0.2]);
                 leg.rotation.set(s * 0.1, 0, e * -0.08);
                 this.object.add(leg);
             }
         }
         this.bars = BAR_COLORS.map((color, i) => {
             const length = 0.62 - i * 0.035;
-            const bar = part(new RoundedBoxGeometry(0.145, 0.05, length, 3, 0.022), gloss(color), this.barX(i), BAR_Y, 0);
-            for (const s of [-1, 1]) bar.add(part(new THREE.SphereGeometry(0.02, 12, 8), peg, 0, 0.026, s * length * 0.38));
+            const bar = solid(new RoundedBoxGeometry(0.145, 0.05, length, 3, 0.022), gloss(color), [this.barX(i), BAR_Y, 0]);
+            for (const s of [-1, 1]) bar.add(solid(new THREE.SphereGeometry(0.02, 12, 8), peg, [0, 0.026, s * length * 0.38]));
             bar.userData.bar = i;
             this.object.add(bar);
             return { mesh: bar, bounce: 0 };

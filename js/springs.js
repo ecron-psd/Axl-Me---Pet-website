@@ -1,8 +1,9 @@
 // Molle smorzate: danno ad Axl i movimenti "morbidi" (code, mani e branchie arrivano dopo il corpo,
 // superano un po' il bersaglio e tornano). Passi interni corti: restano stabili anche a pochi fotogrammi.
 import * as THREE from "three";
+import { V } from "./shapes.js";
+import { TAU } from "./noise.js";
 
-const TAU = Math.PI * 2;
 const MAX_STEP = 1 / 90;
 
 /** Avanza una molla di un tempo dt chiamando step(h) a passi brevi. */
@@ -11,15 +12,21 @@ function substeps(dt, step) {
     for (let i = 0; i < n; i++) step(dt / n);
 }
 
-/** Punto che insegue un bersaglio nel mondo; `offset` dice quanto è rimasto indietro. */
-export class SpringPoint {
+class Spring {
     constructor(hz, damping, max) {
         this.k = (TAU * hz) ** 2;
         this.c = 2 * damping * TAU * hz;
-        this.max = max;
-        this.pos = new THREE.Vector3();
-        this.vel = new THREE.Vector3();
-        this.offset = new THREE.Vector3();
+        this.max = max; // ritardo massimo
+    }
+}
+
+/** Punto che insegue un bersaglio nel mondo; `offset` dice quanto è rimasto indietro. */
+export class SpringPoint extends Spring {
+    constructor(...tuning) {
+        super(...tuning);
+        this.pos = V();
+        this.vel = V();
+        this.offset = V();
         this.ready = false;
     }
 
@@ -45,11 +52,9 @@ export class SpringPoint {
 export const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Angolo che insegue un altro angolo per la via più breve, con un ritardo massimo. */
-export class SpringAngle {
-    constructor(hz, damping, max) {
-        this.k = (TAU * hz) ** 2;
-        this.c = 2 * damping * TAU * hz;
-        this.max = max;
+export class SpringAngle extends Spring {
+    constructor(...tuning) {
+        super(...tuning);
         this.value = null;
         this.vel = 0;
     }

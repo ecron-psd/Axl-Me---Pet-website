@@ -1,7 +1,7 @@
 // Texture procedurali della stanza: parquet, tappeto shaggy, bouclé, scacchi, poster, foglie.
 import * as THREE from "three";
-import { mulberry32, createNoise2D, fbm2, smoothstep } from "./noise.js";
-import { canvas, finishTexture, heightToNormal } from "./textures.js";
+import { TAU, mulberry32, createNoise2D, fbm2, smoothstep } from "./noise.js";
+import { drawing, disc, finishTexture, normalTexture, softSpot } from "./textures.js";
 
 const hash = (a, b) => {
     const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -15,10 +15,8 @@ const hash = (a, b) => {
 export function createParquetMaps({ size = 1024, rows = 8, seed = 7 } = {}) {
     const noise = createNoise2D(seed, 64);
     const height = new Float32Array(size * size);
-    const cc = canvas(size, size);
-    const rc = canvas(size, size);
-    const cctx = cc.getContext("2d");
-    const rctx = rc.getContext("2d");
+    const cctx = drawing(size);
+    const rctx = drawing(size);
     const col = cctx.createImageData(size, size);
     const rough = rctx.createImageData(size, size);
     const rowPx = size / rows;
@@ -35,7 +33,7 @@ export function createParquetMaps({ size = 1024, rows = 8, seed = 7 } = {}) {
             const h = hash(row * 3.1 + plank, seed + 1);
             // Venature: anelli stirati lungo il listone.
             const warp = fbm2(noise, l * 3 + h * 40, vl * 1.5 + h * 17, 3);
-            const rings = Math.sin((vl * 5 + warp * 3.2 + h * 9) * Math.PI * 2) * 0.5 + 0.5;
+            const rings = Math.sin((vl * 5 + warp * 3.2 + h * 9) * TAU) * 0.5 + 0.5;
             const fine = fbm2(noise, l * 40 + h * 13, vl * 3 + h * 5, 2);
             const knot = smoothstep(0.82, 0.9, fbm2(noise, l * 6 + h * 21, vl * 2 + h * 3, 2));
             // Fughe tra le file e tra i listoni.
@@ -46,26 +44,13 @@ export function createParquetMaps({ size = 1024, rows = 8, seed = 7 } = {}) {
             height[i] = gap * (0.85 + fine * 0.15) + rings * 0.04;
             const tone = (0.86 + h * 0.24) * (1 - rings * 0.1 - knot * 0.25) * (0.94 + fine * 0.12);
             const dark = 0.55 + gap * 0.45;
-            col.data[i * 4] = Math.min(255, 200 * tone * dark);
-            col.data[i * 4 + 1] = Math.min(255, 140 * tone * dark);
-            col.data[i * 4 + 2] = Math.min(255, 86 * tone * dark);
-            col.data[i * 4 + 3] = 255;
-            const r = 0.32 + rings * 0.12 + (1 - gap) * 0.5;
-            rough.data[i * 4] = 255;
-            rough.data[i * 4 + 1] = r * 255;
-            rough.data[i * 4 + 2] = 0;
-            rough.data[i * 4 + 3] = 255;
+            col.data.set([200 * tone * dark, 140 * tone * dark, 86 * tone * dark, 255], i * 4);
+            rough.data.set([255, (0.32 + rings * 0.12 + (1 - gap) * 0.5) * 255, 0, 255], i * 4);
         }
     }
     cctx.putImageData(col, 0, 0);
     rctx.putImageData(rough, 0, 0);
-    const nc = canvas(size, size);
-    heightToNormal(height, size, 2.5, nc.getContext("2d"));
-    return {
-        color: finishTexture(cc, { srgb: true }),
-        normal: finishTexture(nc),
-        roughness: finishTexture(rc),
-    };
+    return { color: finishTexture(cctx, { srgb: true }), normal: normalTexture(height, size, 2.5), roughness: finishTexture(rctx) };
 }
 
 /**
@@ -76,8 +61,7 @@ export function createRugMaps({ cols = 6, rows = 4, size = 1024, seed = 4 } = {}
     const noise = createNoise2D(seed, 64);
     const w = size;
     const h = Math.round((size * rows) / cols);
-    const cc = canvas(w, h);
-    const ctx = cc.getContext("2d");
+    const ctx = drawing(w, h);
     const img = ctx.createImageData(w, h);
     const orange = [242, 112, 28];
     const pink = [250, 168, 186];
@@ -100,19 +84,14 @@ export function createRugMaps({ cols = 6, rows = 4, size = 1024, seed = 4 } = {}
                 c = (ci + cj) % 2 === 0 ? orange : pink;
             }
             const tone = 0.9 + fbm2(noise, u * 64, v * 40, 2) * 0.2;
-            const i = (y * w + x) * 4;
-            img.data[i] = Math.min(255, c[0] * tone);
-            img.data[i + 1] = Math.min(255, c[1] * tone);
-            img.data[i + 2] = Math.min(255, c[2] * tone);
-            img.data[i + 3] = 255;
+            img.data.set([c[0] * tone, c[1] * tone, c[2] * tone, 255], (y * w + x) * 4);
         }
     }
     ctx.putImageData(img, 0, 0);
 
     // Ciuffi: valore = altezza del filo (0 = base, 1 = punta).
     const ts = 256;
-    const tc = canvas(ts, ts);
-    const tctx = tc.getContext("2d");
+    const tctx = drawing(ts);
     const tuft = new Float32Array(ts * ts);
     const rand = mulberry32(seed + 9);
     for (let k = 0; k < 2600; k++) {
@@ -134,14 +113,13 @@ export function createRugMaps({ cols = 6, rows = 4, size = 1024, seed = 4 } = {}
     const timg = tctx.createImageData(ts, ts);
     for (let i = 0; i < ts * ts; i++) {
         const v = tuft[i] * 255;
-        timg.data[i * 4] = timg.data[i * 4 + 1] = timg.data[i * 4 + 2] = v;
-        timg.data[i * 4 + 3] = 255;
+        timg.data.set([v, v, v, 255], i * 4);
     }
     tctx.putImageData(timg, 0, 0);
-    const tufts = finishTexture(tc, { repeat: [14, 14 * (rows / cols)] });
+    const tufts = finishTexture(tctx, { repeat: [14, 14 * (rows / cols)] });
     tufts.magFilter = THREE.NearestFilter;
 
-    return { color: finishTexture(cc, { srgb: true, wrap: false }), tufts };
+    return { color: finishTexture(ctx, { srgb: true, wrap: false }), tufts };
 }
 
 /** Bouclé: tanti piccoli riccioli di lana (normal map). */
@@ -163,9 +141,7 @@ export function createBoucleNormal({ size = 256, seed = 12 } = {}) {
             }
         }
     }
-    const nc = canvas(size, size);
-    heightToNormal(height, size, 1.6, nc.getContext("2d"));
-    return finishTexture(nc, { repeat: [4, 3] });
+    return normalTexture(height, size, 1.6, { repeat: [4, 3] });
 }
 
 /** Velluto a coste larghe per il divano. */
@@ -177,15 +153,12 @@ export function createVelvetNormal({ size = 256, seed = 3 } = {}) {
             height[y * size + x] = fbm2(noise, (x / size) * 32, (y / size) * 32, 4) * 0.6;
         }
     }
-    const nc = canvas(size, size);
-    heightToNormal(height, size, 2, nc.getContext("2d"));
-    return finishTexture(nc, { repeat: [3, 3] });
+    return normalTexture(height, size, 2, { repeat: [3, 3] });
 }
 
 /** Scacchi bianco/nero. */
 export function createCheckerTexture({ cells = 8, size = 256, repeat = [1, 1] } = {}) {
-    const c = canvas(size, size);
-    const ctx = c.getContext("2d");
+    const ctx = drawing(size);
     const s = size / cells;
     for (let j = 0; j < cells; j++) {
         for (let i = 0; i < cells; i++) {
@@ -193,15 +166,14 @@ export function createCheckerTexture({ cells = 8, size = 256, repeat = [1, 1] } 
             ctx.fillRect(i * s, j * s, s, s);
         }
     }
-    return finishTexture(c, { srgb: true, repeat });
+    return finishTexture(ctx, { srgb: true, repeat });
 }
 
 /** Poster grafici in stile anni '70. */
 export function createPosterTexture(kind) {
     const w = 480;
     const h = 640;
-    const c = canvas(w, h);
-    const ctx = c.getContext("2d");
+    const ctx = drawing(w, h);
     if (kind === 0) {
         // Sole che tramonta a strisce.
         ctx.fillStyle = "#f3ead8";
@@ -209,7 +181,7 @@ export function createPosterTexture(kind) {
         const stripes = ["#ffb000", "#ff7a1a", "#e8432e", "#d6227a", "#5b2a86"];
         ctx.save();
         ctx.beginPath();
-        ctx.arc(w / 2, 330, 170, 0, Math.PI * 2);
+        ctx.arc(w / 2, 330, 170, 0, TAU);
         ctx.clip();
         stripes.forEach((s, i) => {
             ctx.fillStyle = s;
@@ -236,22 +208,15 @@ export function createPosterTexture(kind) {
             }
             ctx.stroke();
         });
-        ctx.fillStyle = "#ffc53a";
-        ctx.beginPath();
-        ctx.arc(150, 170, 80, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#ff8fb8";
-        ctx.beginPath();
-        ctx.arc(330, 150, 50, 0, Math.PI * 2);
-        ctx.fill();
+        disc(ctx, 150, 170, 80, "#ffc53a");
+        disc(ctx, 330, 150, 50, "#ff8fb8");
     }
-    return finishTexture(c, { srgb: true, wrap: false });
+    return finishTexture(ctx, { srgb: true, wrap: false });
 }
 
 /** Foglia di monstera con tagli e fori (alfa nel canale colore). */
 export function createMonsteraTexture({ size = 256 } = {}) {
-    const c = canvas(size, size);
-    const ctx = c.getContext("2d");
+    const ctx = drawing(size);
     const cx = size / 2;
     // Sagoma a cuore, base in basso.
     ctx.fillStyle = "#2f6e35";
@@ -289,19 +254,18 @@ export function createMonsteraTexture({ size = 256 } = {}) {
             ctx.stroke();
             if (k % 2 === 0 && k < 5) {
                 ctx.beginPath();
-                ctx.ellipse(cx + side * size * 0.13, size * (t + 0.1), 6, 11, side * 0.6, 0, Math.PI * 2);
+                ctx.ellipse(cx + side * size * 0.13, size * (t + 0.1), 6, 11, side * 0.6, 0, TAU);
                 ctx.fill();
             }
         }
     }
     ctx.globalCompositeOperation = "source-over";
-    return finishTexture(c, { srgb: true, wrap: false });
+    return finishTexture(ctx, { srgb: true, wrap: false });
 }
 
 /** Foglia di pothos a cuore, screziata. */
 export function createPothosTexture({ size = 128 } = {}) {
-    const c = canvas(size, size);
-    const ctx = c.getContext("2d");
+    const ctx = drawing(size);
     const cx = size / 2;
     ctx.fillStyle = "#3d8a3a";
     ctx.beginPath();
@@ -328,41 +292,24 @@ export function createPothosTexture({ size = 128 } = {}) {
     ctx.moveTo(cx, size * 0.84);
     ctx.lineTo(cx, size * 0.08);
     ctx.stroke();
-    return finishTexture(c, { srgb: true, wrap: false });
+    return finishTexture(ctx, { srgb: true, wrap: false });
 }
 
-/** Macchia d'ombra morbida (rettangolo arrotondato sfocato) per l'occlusione a contatto. */
-export function createContactShadowTexture({ size = 128 } = {}) {
-    const c = canvas(size, size);
-    const ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    g.addColorStop(0, "rgba(40,20,10,0.75)");
-    g.addColorStop(0.45, "rgba(40,20,10,0.45)");
-    g.addColorStop(1, "rgba(40,20,10,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-    return finishTexture(c, { srgb: true, wrap: false });
-}
+/** Macchia d'ombra morbida per l'occlusione a contatto. */
+export const createContactShadowTexture = () => softSpot(128, "40,20,10", [[0, 0.75], [0.45, 0.45], [1, 0]]);
 
 /** Etichetta colorata per i dischi. */
 export function createRecordLabel(color) {
-    const c = canvas(128, 128);
-    const ctx = c.getContext("2d");
+    const ctx = drawing(128);
     ctx.fillStyle = "#0c0c0e";
     ctx.fillRect(0, 0, 128, 128);
     for (let r = 62; r > 26; r -= 2.2) {
         ctx.strokeStyle = r % 4.4 < 2.2 ? "#18181b" : "#0a0a0c";
         ctx.beginPath();
-        ctx.arc(64, 64, r, 0, Math.PI * 2);
+        ctx.arc(64, 64, r, 0, TAU);
         ctx.stroke();
     }
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(64, 64, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#0c0c0e";
-    ctx.beginPath();
-    ctx.arc(64, 64, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    return finishTexture(c, { srgb: true, wrap: false });
+    disc(ctx, 64, 64, 22, color);
+    disc(ctx, 64, 64, 2.5, "#0c0c0e");
+    return finishTexture(ctx, { srgb: true, wrap: false });
 }

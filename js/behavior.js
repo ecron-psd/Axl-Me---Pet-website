@@ -5,9 +5,10 @@ import * as THREE from "three";
 import { LATE, WAKE } from "./game.js";
 import { XYLO_TUNE } from "./playthings.js";
 import { AXOLOTL as A } from "./character.js";
-import { clamp } from "./noise.js";
+import { TAU, clamp } from "./noise.js";
 import { wrapAngle } from "./springs.js";
 import { nextWaypoint } from "./navigation.js";
+import { V } from "./shapes.js";
 
 const { damp, lerp } = THREE.MathUtils;
 
@@ -54,7 +55,7 @@ const IDLE_GESTURES = {
 };
 const LOW_MOODS = new Set(["sad", "bored", "bloated", "sleepy", "hungry"]);
 
-const _look = new THREE.Vector3();
+const _look = V();
 const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 const randomSide = () => (Math.random() < 0.5 ? 1 : -1);
 const flatDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -131,7 +132,7 @@ export class Behavior {
         const [from, to] = { lie: [0.5, 0.9], back: [1.1, 1.3], stretch: [0.05, 0.25] }[name] ?? [0, 0.45];
         const turn = lerp(from, to, Math.random()) * randomSide();
         const room = LYING_ROOM[name] ?? [];
-        const point = new THREE.Vector3();
+        const point = V();
         return [turn, -turn, turn * 0.5, -turn * 0.5].find((yaw) => room.every(([x, z]) => {
             point.set(this.pos.x + (x * Math.cos(yaw) + z * Math.sin(yaw)) * A.scale, this.pos.y + 0.6, this.pos.z + (z * Math.cos(yaw) - x * Math.sin(yaw)) * A.scale);
             return this.world.env.solids.clearance(point) > 0.6;
@@ -261,17 +262,11 @@ export class Behavior {
         const mood = game.condition.key;
         this.idleTimer = 5 + Math.random() * 6;
         const outside = this.pos.x < bounds.minX - 0.3 || this.pos.x > bounds.maxX + 0.3 || this.pos.z < bounds.minZ - 0.3;
-        if (outside) {
-            this.follow("wander");
-            return;
-        }
+        if (outside) return this.follow("wander");
         let dice = Math.random();
         for (const [wish, chance] of Object.entries(WISHES[mood] ?? {})) {
             dice -= chance;
-            if (dice < 0) {
-                this.follow(wish);
-                return;
-            }
+            if (dice < 0) return this.follow(wish);
         }
         this.takeRest(pickOne(RESTS[mood] ?? RESTS.calm));
         if (this.rest !== "stand") this.idleTimer += 8; // appena sdraiato non si rialza subito
@@ -455,7 +450,6 @@ export class Behavior {
         let meal = null;
         axo.play("eat", {
             item: food.obj,
-            itemRoot: axo.root.worldToLocal(food.obj.position.clone()),
             onBite: (i) => {
                 sound.munch();
                 if (i < 3) return;
@@ -535,7 +529,7 @@ export class Behavior {
         const blocks = this.obstacles.slice(0, 3);
         const free = (px, pz, r) => blocks.every((o) => flatDistance(o, { x: px, z: pz }) > o.r + r);
         const options = Array.from({ length: 16 }, (_, i) => {
-            const a = (i / 16) * Math.PI * 2;
+            const a = (i / 16) * TAU;
             const dir = { x: Math.sin(a), z: Math.cos(a) };
             const spot = { x: x - dir.x * KICK_DIST, z: z - dir.z * KICK_DIST };
             const inside = spot.x > LIMITS.minX && spot.x < LIMITS.maxX && spot.z > LIMITS.minZ && spot.z < LIMITS.maxZ && free(spot.x, spot.z, BODY_R);
@@ -666,7 +660,7 @@ export class Behavior {
             const d = flatDistance(this.pos, pouf) || 1;
             const r = pouf.r + BODY_R + 0.05;
             spot = { x: pouf.x + ((this.pos.x - pouf.x) / d) * r, z: pouf.z + ((this.pos.z - pouf.z) / d) * r };
-            landing = new THREE.Vector3(pouf.x, pouf.top - 0.06, pouf.z);
+            landing = V(pouf.x, pouf.top - 0.06, pouf.z);
         } else {
             spot = { x: sofa.x, z: sofa.front + 1.0 };
             task.pose ??= pickOne(SOFA_RESTS[this.world.game.condition.key] ?? ["sit", "sit", "stretch", "prone"]);
@@ -734,7 +728,7 @@ export class Behavior {
     sofaSpot(pose) {
         const { sofa } = this.world.env;
         const { dx, dz } = SOFA_SPOTS[pose];
-        return new THREE.Vector3(sofa.x + dx, sofa.top - 0.04, sofa.z + dz);
+        return V(sofa.x + dx, sofa.top - 0.04, sofa.z + dz);
     }
 
     /** Si sistema al posto giusto per la posa. */
@@ -758,8 +752,6 @@ export class Behavior {
     }
 
     groundPoint(x, z) {
-        return new THREE.Vector3(x, this.world.env.floorAt(x, z), z);
+        return V(x, this.world.env.floorAt(x, z), z);
     }
 }
-
-

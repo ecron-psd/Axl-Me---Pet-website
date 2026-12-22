@@ -9,7 +9,7 @@ const TAU = Math.PI * 2;
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
 /** Campioni di una corda di pianoforte alla nota MIDI data. */
-export function renderNote(midi, sampleRate) {
+function renderNote(midi, sampleRate) {
     const f0 = frequency(midi);
     const out = new Float32Array(Math.floor(DURATION * sampleRate));
     const stiffness = 0.00012 * 2 ** ((midi - 48) / 14); // le corde vere hanno armoniche un po' crescenti

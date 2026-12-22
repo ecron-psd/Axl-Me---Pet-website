@@ -5,13 +5,13 @@
 import * as THREE from "three";
 import { cone, smin, surfaceNets } from "./organic.js";
 import { bodyPoint, bellySoftness, chestShare } from "./body-surface.js";
-import { smoothstep } from "./noise.js";
+import { TAU, smoothstep } from "./noise.js";
 import { SpringPoint } from "./springs.js";
+import { V, mesh, group } from "./shapes.js";
 
 const BONES = { hips: 0, chest: 1, thighL: 5, thighR: 9 };
 const COLLAR_Y = 0.18; // base del collo, dal perno del petto
 const NECK = { x: 0.285, z: 0.222, back: -0.02 }; // semiassi del collo vestito
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // --- Materiali ------------------------------------------------------------------------
 /** Colore esadecimale → vec3 GLSL (lineare). */
@@ -153,7 +153,7 @@ export function onBody(geo, look, { angle = 0, y, lift = 0.02, spin = 0 }, body)
     const dv = bodyPoint(angle, y + e, lift).sub(bodyPoint(angle, y - e, lift));
     const normal = du.cross(dv).normalize();
     const up = dv.normalize();
-    const right = new THREE.Vector3().crossVectors(up, normal);
+    const right = V().crossVectors(up, normal);
     const g = geo.clone().rotateZ(spin).applyMatrix4(new THREE.Matrix4().makeBasis(right, up, normal).setPosition(at));
     const chest = chestShare(y);
     return rigToBody(g, look, body, () => [[BONES.chest, chest], [BONES.hips, 1 - chest]], bellySoftness(at.x, at.y, at.z));
@@ -162,14 +162,14 @@ export function onBody(geo, look, { angle = 0, y, lift = 0.02, spin = 0 }, body)
 /** Gonna o falde: cono morbido attorno ai fianchi, aperto di `gap` radianti attorno a `open`. */
 export function skirt({ top = 0.46, bottom = 0.16, flare = 0.1, gap = 1.0, open = Math.PI, folds = 9, ...look }, body) {
     const geo = gridGeometry(72, 10, (u, v) => {
-        const a = open + gap / 2 + u * (Math.PI * 2 - gap);
+        const a = open + gap / 2 + u * (TAU - gap);
         const y = top + (bottom - top) * v;
         const r = bodyPoint(a, Math.max(y, 0.38), 0.026);
-        const out = 1 + (flare / 0.29) * v * (1 + 0.16 * Math.sin(a * folds)) ;
+        const out = 1 + (flare / 0.29) * v * (1 + 0.16 * Math.sin(a * folds));
         return V(r.x * out, y, r.z * out);
     });
     const hem = geo.attributes.uv;
-    const width = Math.PI * 2 * 0.3;
+    const width = TAU * 0.3;
     geo.setAttribute("aCover", new THREE.Float32BufferAttribute(Array.from({ length: hem.count }, (_, i) =>
         Math.min((1 - hem.getY(i)) * (top - bottom), gap > 0 ? Math.min(hem.getX(i), 1 - hem.getX(i)) * width : 1) + 0.001), 1));
     return rigToBody(geo, look, body, (x, y) => {
@@ -180,19 +180,6 @@ export function skirt({ top = 0.46, bottom = 0.16, flare = 0.1, gap = 1.0, open 
 }
 
 // --- Pezzi rigidi ---------------------------------------------------------------------------
-export function mesh(geo, mat, at = [0, 0, 0], rot = [0, 0, 0]) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(...at);
-    m.rotation.set(...rot);
-    return m;
-}
-
-export function group(...children) {
-    const g = new THREE.Group();
-    g.add(...children);
-    return g;
-}
-
 /** Griglia (u, v) → punto, come geometria con normali. */
 export function gridGeometry(cols, rows, at) {
     const pos = [];
@@ -221,7 +208,7 @@ export const lathe = (points) => new THREE.LatheGeometry(new THREE.SplineCurve(p
 export function starGeometry(r, depth = 0.012) {
     const shape = new THREE.Shape();
     for (let i = 0; i <= 10; i++) {
-        const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+        const a = (i / 10) * TAU + Math.PI / 2;
         const d = i % 2 ? r * 0.45 : r;
         shape[i ? "lineTo" : "moveTo"](Math.cos(a) * d, Math.sin(a) * d);
     }
@@ -271,7 +258,7 @@ export function cuff({ color, flare = 0, length = 0.05, trim = null }) {
 /** Colletto morbido attorno al collo. */
 export function collar(color, thickness = 0.04, y = COLLAR_Y) {
     const ring = Array.from({ length: 24 }, (_, i) => {
-        const a = (i / 24) * Math.PI * 2;
+        const a = (i / 24) * TAU;
         return V(Math.sin(a) * NECK.x, y, Math.cos(a) * NECK.z + NECK.back);
     });
     return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true), 64, thickness, 12, true), fabric(color));
@@ -306,7 +293,7 @@ export function cape({ color, lining = color, length = 0.46 }) {
         return { geo, base: geo.attributes.position.array.slice(), object: mesh(geo, fabric(c)) };
     });
     const spring = new SpringPoint(1.5, 0.25, 0.5);
-    const at = new THREE.Vector3();
+    const at = V();
     return {
         object: group(...layers.map((l) => l.object), collar(lining, 0.03), mesh(new THREE.SphereGeometry(0.035, 16, 12), metal(), [0, COLLAR_Y, 0.235])),
         update(axo, dt, motion) {
