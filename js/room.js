@@ -1,6 +1,7 @@
 // Soggiorno pop anni '70: pareti bianche, parquet caldo, tappeto shaggy a scacchi,
 // divano blu cobalto, poltrona cromata, lampade a fungo, luce del sole dalla finestra.
-// Interfaccia usata da main.js: group, floorAt, bounds, setHour, update, contactShadow.
+// Interfaccia usata da main.js: group, floorAt, bounds, setHour, update, contactShadow,
+// interactive (oggetti cliccabili: lampade, giradischi, pouf), toggleLights, setMusic, pouf.
 // Scala: 1 unità = 25 cm.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -20,7 +21,7 @@ const HALF_W = 12;
 const CEIL = F + 10.8;
 const FRONT_Z = 24;
 
-// Tappeto (centro, mezze misure) e altezza del pelo su cui si appoggia Mochi.
+// Tappeto (centro, mezze misure) e altezza del pelo su cui si appoggia Axl.
 const RUG = { x: 0, z: 0.4, hw: 4.4, hd: 3.0, top: 0.1 };
 
 // Direzione della luce del sole (entra dalla finestra sulla parete sinistra).
@@ -68,6 +69,9 @@ export class Room {
         scene.add(this.group);
         this.rand = mulberry32(7);
         this.swayers = [];
+        this.interactive = []; // { object, kind }
+        this.music = false;
+        this.armAngle = 0;
         this.shadowTex = createContactShadowTexture();
         this.glowTex = createSoftSprite();
 
@@ -92,6 +96,7 @@ export class Room {
         this.buildPosters();
         this.buildMonstera();
         this.buildPouf();
+        this.buildClock();
         this.buildDust();
     }
 
@@ -165,7 +170,9 @@ export class Room {
 
     /** Registra una lampada: luce puntiforme (facoltativa), materiale che brilla e alone. */
     addLamp({ light = null, mats = [], glows = [], base = 1, nightLight = false }) {
-        this.lamps.push({ light, mats, glows, base, nightLight });
+        // override: null = segue l'ora, true/false = accesa/spenta a mano. level = luce attuale (morbida).
+        this.lamps.push({ light, mats, glows, base, nightLight, override: null, level: 0 });
+        return this.lamps.length - 1;
     }
 
     buildEnvMap(renderer) {
@@ -230,20 +237,73 @@ export class Room {
         this.hemi.color.set("#fff3e4").lerp(_c.set("#8a96c8"), night * 0.7);
         this.fill.intensity = 0.15 + 0.3 * day;
         const sleepHours = h >= 23 || h < 6;
-        const on = ss(0.2, 0.85, night);
+        const auto = ss(0.2, 0.85, night);
+        // Ogni lampada segue l'ora, a meno che qualcuno non l'abbia accesa o spenta a mano.
+        this.autoLights = auto;
         for (const l of this.lamps) {
-            const k = on * (sleepHours && !l.nightLight ? 0.25 : 1);
+            const target = l.override === null ? auto : l.override ? 1 : 0;
+            l.level += (target - l.level) * 0.12;
+            const dim = l.override === true ? 1 : sleepHours && !l.nightLight ? 0.25 : 1;
+            const k = l.level * dim;
             if (l.light) l.light.intensity = l.base * k;
             for (const m of l.mats) m.emissiveIntensity = (m.userData.emOff ?? 0.15) + (m.userData.emOn ?? 1) * k;
             for (const g of l.glows) g.material.opacity = 0.05 + 0.45 * k;
         }
         this.dust.material.opacity = 0.7 * day;
+        // Al mattino le lampade tornano automatiche.
+        if (h >= 7 && h < 7.25) for (const l of this.lamps) l.override = null;
         const level = Math.round(day * 4);
         if (level !== this.envLevel) {
             this.envLevel = level;
             this.scene.environment = this.envFor(level);
         }
         this.daylight = day;
+    }
+
+    lampIsOn(i) {
+        const l = this.lamps[i];
+        return l.override === null ? (this.autoLights ?? 0) > 0.5 : l.override;
+    }
+
+    /** Accende o spegne una sola lampada. Restituisce true se ora è accesa. */
+    toggleLamp(i) {
+        const on = !this.lampIsOn(i);
+        this.lamps[i].override = on;
+        return on;
+    }
+
+    /** Tutte insieme: se ce n'è almeno una accesa le spegne tutte, altrimenti le accende. */
+    toggleLights() {
+        const on = !this.lightsAreOn;
+        for (const l of this.lamps) l.override = on;
+        return on;
+    }
+
+    /** C'è almeno una lampada accesa? (Al buio completo Axl va a nanna.) */
+    get lightsAreOn() {
+        return this.lamps.some((_, i) => this.lampIsOn(i));
+    }
+
+    /** Il giradischi: il disco gira e il braccio si appoggia solo quando suona. */
+    setMusic(on, labelColor = null) {
+        this.music = on;
+        // Ogni disco ha l'etichetta del suo colore.
+        if (labelColor && labelColor !== this.labelColor) {
+            this.labelColor = labelColor;
+            const mat = this.record.material[1];
+            mat.map?.dispose();
+            mat.map = createRecordLabel(labelColor);
+            mat.needsUpdate = true;
+        }
+    }
+
+    /** Registra un oggetto cliccabile. */
+    clickable(object, kind, lamp = null) {
+        object.traverse((o) => {
+            o.userData.kind = kind;
+            if (lamp !== null) o.userData.lamp = lamp;
+        });
+        this.interactive.push({ object, kind });
     }
 
     // --- Pareti, pavimento, finestra -----------------------------------------
@@ -519,10 +579,12 @@ export class Room {
             l.position.y = 0.85;
             g.add(l);
         }
-        this.addLamp({ light: l, mats: [mat, capMat], glows: [glow], base: 3 });
+        const lampId = this.addLamp({ light: l, mats: [mat, capMat], glows: [glow], base: 3 });
         g.scale.setScalar(scale);
         g.position.set(x, y, z);
         this.group.add(g);
+        this.clickable(s, "lamp", lampId);
+        this.clickable(c, "lamp", lampId);
         return g;
     }
 
@@ -615,10 +677,21 @@ export class Room {
         ]);
         record.position.set(-1.05, 4.26, 0);
         this.record = record;
+        // Braccio del giradischi con perno: si sposta sul disco quando suona.
+        const armPivot = new THREE.Group();
+        armPivot.position.set(-0.2, 4.34, -0.45);
         const arm = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 8), this.mat.chrome));
-        arm.rotation.set(Math.PI / 2, 0, 0.5);
-        arm.position.set(-0.3, 4.32, 0.05);
-        g.add(plinth, platter, record, arm);
+        arm.rotation.set(Math.PI / 2, 0, 0);
+        arm.position.set(0, 0, 0.45);
+        const head = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.14), this.mat.frame));
+        head.position.set(0, -0.02, 0.9);
+        armPivot.add(arm, head);
+        armPivot.rotation.y = 0.35;
+        this.tonearm = armPivot;
+        const turntable = new THREE.Group();
+        turntable.add(plinth, platter, record, armPivot);
+        g.add(turntable);
+        this.clickable(turntable, "record");
         // Vaso di pothos con rami ricadenti.
         const pot = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.6, 32), new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.55 })));
         pot.position.set(1.6, 4.18, 0.05);
@@ -707,9 +780,12 @@ export class Room {
         const l = new THREE.PointLight(0xffd6a0, 0, 12, 2);
         l.position.set(4.8, 6.4, 2.7);
         g.add(l);
-        this.addLamp({ light: l, mats: [bulbMat], base: 7 });
+        const arcId = this.addLamp({ light: l, mats: [bulbMat], base: 7 });
         g.position.set(-9.6, F, -6.6);
         this.group.add(g);
+        this.clickable(base, "lamp", arcId);
+        this.clickable(shade, "lamp", arcId);
+        this.clickable(bulb, "lamp", arcId);
         this.groundShadow(-9.6, -6.6, 1.8, 1.4, 0, 0.7);
     }
 
@@ -734,12 +810,13 @@ export class Room {
         this.group.add(cord);
         paper.userData.emOff = 0.2;
         paper.userData.emOn = 1.1;
-        // La lanterna fa da lucina notturna: resta accesa anche mentre Mochi dorme.
+        // La lanterna fa da lucina notturna: resta accesa anche mentre Axl dorme.
         const l = new THREE.PointLight(0xffd8a8, 0, 14, 2);
         l.position.copy(lantern.position);
         this.group.add(l);
-        this.addLamp({ light: l, mats: [paper], base: 6, nightLight: true });
+        const lanternId = this.addLamp({ light: l, mats: [paper], base: 6, nightLight: true });
         this.lantern = lantern;
+        this.clickable(lantern, "lamp", lanternId);
     }
 
     // --- Specchio ondulato blu --------------------------------------------------
@@ -834,6 +911,79 @@ export class Room {
         this.groundShadow(-10.1, -6.4, 2.4, 2.4, 0, 0.7);
     }
 
+    // --- Orologio da parete anni '70: segna l'ora del gioco ---------------------------
+    buildClock() {
+        const g = new THREE.Group();
+        const R = 0.95;
+        const rim = shadowed(new THREE.Mesh(
+            new THREE.CylinderGeometry(R, R, 0.2, 64),
+            new THREE.MeshPhysicalMaterial({ color: "#ff7a1a", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }),
+        ), true, false);
+        rim.rotation.x = Math.PI / 2;
+        const face = new THREE.Mesh(new THREE.CircleGeometry(R * 0.84, 64), new THREE.MeshStandardMaterial({ color: "#f7f1e6", roughness: 0.6 }));
+        face.position.z = 0.102;
+        face.receiveShadow = true;
+        g.add(rim, face);
+        // Tacche delle ore: le quattro principali più grandi e blu.
+        const dark = new THREE.MeshStandardMaterial({ color: "#1a181c", roughness: 0.5 });
+        const blue = new THREE.MeshStandardMaterial({ color: "#2448d0", roughness: 0.4 });
+        for (let i = 0; i < 12; i++) {
+            const major = i % 3 === 0;
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(major ? 0.08 : 0.04, major ? 0.2 : 0.11, 0.02), major ? blue : dark);
+            const a = (i / 12) * Math.PI * 2;
+            tick.position.set(Math.sin(a) * R * 0.68, Math.cos(a) * R * 0.68, 0.11);
+            tick.rotation.z = -a;
+            g.add(tick);
+        }
+        // Finestrella con il numero del giorno.
+        const c = document.createElement("canvas");
+        c.width = 128;
+        c.height = 80;
+        const dateTex = new THREE.CanvasTexture(c);
+        dateTex.colorSpace = THREE.SRGBColorSpace;
+        const date = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), new THREE.MeshBasicMaterial({ map: dateTex }));
+        date.position.set(0, -0.36, 0.106);
+        g.add(date);
+        // Lancette (perno al centro) e bottone rosso.
+        const hand = (w, len, z) => {
+            const geo = new THREE.BoxGeometry(w, len, 0.025);
+            geo.translate(0, len / 2 - 0.06, 0);
+            const m = shadowed(new THREE.Mesh(geo, dark), true, false);
+            m.position.z = z;
+            g.add(m);
+            return m;
+        };
+        const hour = hand(0.075, 0.48, 0.125);
+        const minute = hand(0.05, 0.7, 0.145);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 20), this.mat.red);
+        cap.rotation.x = Math.PI / 2;
+        cap.position.z = 0.165;
+        g.add(cap);
+        g.position.set(2.9, F + 5.4, WALL_Z + 0.1);
+        this.group.add(g);
+        this.clock = { hour, minute, dateTex, ctx: c.getContext("2d"), day: -1 };
+        this.clickable(g, "clock");
+    }
+
+    /** Muove le lancette sull'ora del gioco e aggiorna il giorno nella finestrella. */
+    setClock(hour, day) {
+        const k = this.clock;
+        k.hour.rotation.z = -((hour % 12) / 12) * Math.PI * 2;
+        k.minute.rotation.z = -(hour % 1) * Math.PI * 2;
+        if (day !== k.day) {
+            k.day = day;
+            const ctx = k.ctx;
+            ctx.fillStyle = "#1a181c";
+            ctx.fillRect(0, 0, 128, 80);
+            ctx.fillStyle = "#ffcf6b";
+            ctx.font = "800 56px Figtree, system-ui, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(day), 64, 43);
+            k.dateTex.needsUpdate = true;
+        }
+    }
+
     // --- Pouf bouclé -------------------------------------------------------------
     buildPouf() {
         const pts = [];
@@ -852,9 +1002,15 @@ export class Room {
             normalMap: createBoucleNormal(), normalScale: new THREE.Vector2(1.2, 1.2),
         });
         const pouf = shadowed(new THREE.Mesh(new THREE.LatheGeometry(pts, 48), mat));
-        pouf.position.set(-6.2, F, 2.4);
+        // Sul bordo del tappeto, in vista: Axl ci salta sopra.
+        const px = -3.3;
+        const pz = -1.2;
+        const base = this.floorAt(px, pz);
+        pouf.position.set(px, base, pz);
         this.group.add(pouf);
-        this.groundShadow(-6.2, 2.4, 3.0, 3.0, 0, 0.8);
+        this.groundShadow(px, pz, 3.0, 3.0, 0, 0.8);
+        this.pouf = { x: px, z: pz, r: R, top: base + H, mesh: pouf, squash: 0 };
+        this.clickable(pouf, "pouf");
     }
 
     // --- Pulviscolo nel raggio di sole -----------------------------------------------
@@ -876,10 +1032,10 @@ export class Room {
         this.group.add(this.dust);
     }
 
-    /** Area calpestabile per Mochi (sul tappeto e attorno), dati i limiti visibili della camera. */
+    /** Area calpestabile per Axl (sul tappeto e attorno), dati i limiti visibili della camera. */
     bounds(halfWidth) {
-        const w = Math.max(1.2, Math.min(halfWidth - 1.6, 4.4));
-        return { minX: -w, maxX: w, minY: F, maxY: F + 4, minZ: -2.2, maxZ: 2.8 };
+        const w = Math.max(0.8, Math.min(halfWidth - 2.1, 4.0));
+        return { minX: -w, maxX: w, minY: F, maxY: F + 4, minZ: -2.4, maxZ: 2.2 };
     }
 
     update(dt, time, motion) {
@@ -891,8 +1047,15 @@ export class Room {
             arr[i + 2] += Math.cos(time * 0.25 + i * 0.11) * 0.0015 * motion;
         }
         this.dust.geometry.attributes.position.needsUpdate = true;
-        // Il disco gira, la lanterna e le foglie si muovono appena.
-        this.record.rotation.y -= dt * 3.5 * motion;
+        // Il disco gira (solo se suona), la lanterna e le foglie si muovono appena.
+        this.spin = (this.spin || 0) + ((this.music ? 3.5 : 0) - (this.spin || 0)) * Math.min(1, dt * 2);
+        this.record.rotation.y -= dt * this.spin;
+        this.armAngle += ((this.music ? -0.28 : 0.35) - this.armAngle) * Math.min(1, dt * 3);
+        this.tonearm.rotation.y = this.armAngle;
+        // Il pouf si schiaccia quando Axl ci salta sopra.
+        const p = this.pouf;
+        p.squash *= Math.exp(-dt * 6);
+        p.mesh.scale.set(1 + p.squash * 0.08, 1 - p.squash * 0.15, 1 + p.squash * 0.08);
         this.lantern.rotation.y += dt * 0.05 * motion;
         for (const s of this.swayers) s.obj.rotation.x = s.base + Math.sin(time * 0.6 + s.phase) * 0.015 * motion;
     }

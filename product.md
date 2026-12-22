@@ -1,71 +1,83 @@
-# Product — Mochi, axolotl 3D
+# Product — Axl, axolotl 3D
 
 > Documento di lavoro. Le sezioni segnate **[DA DEFINIRE]** sono decisioni ancora aperte.
 
 ## In una frase
 
-Un piccolo tamagotchi nel browser: Mochi, un axolotl 3D in stile cartone, vive in un soggiorno pop anni '70. Va nutrito e coccolato; il suo umore cambia con il tempo, con quello che gli succede e con l'ora del giorno.
+Un piccolo tamagotchi nel browser: Axl, un axolotl 3D in stile cartone, vive in un soggiorno pop anni '70. Va nutrito, coccolato e fatto giocare con gli oggetti della stanza; il suo umore cambia con i bisogni, con quello che gli succede e con le ore del giorno, che passano da sole.
 
 ## File
 
 | File | Contenuto |
 |---|---|
-| `index.html` | Pagina, HUD, dock delle azioni, dialoghi (aiuto, album) |
+| `index.html` | Pagina, HUD (profilo, umore e cura, bisogni), scelta del cibo, dock delle azioni, dialoghi (aiuto, aspetto) |
 | `style.css` | Stile dell'interfaccia (vetro color caffè, toni caldi), responsive |
-| `js/main.js` | Renderer, camera, input, comportamento di Mochi, cibo, bolle, sonno, ora del giorno, ciclo principale |
-| `js/axolotl.js` | Modello procedurale di Mochi e sua animazione (seduto a spirale, cammina, dorme, bocca, braccia) |
-| `js/room.js` | La stanza: arredi, luci, finestra, lampade, ciclo giorno/notte. Espone `floorAt`, `bounds`, `setHour`, `update`, `contactShadow` |
+| `js/main.js` | Renderer, camera, input e zone delle carezze, comportamento di Axl (compiti: mangiare, palla, pouf, passeggiata, ballo, sonno), cibo, palla, bolle, orologio di gioco, ciclo principale |
+| `js/character.js` | **Misure e colori di Axl** in un solo oggetto (`AXOLOTL`) e varianti di colore (`MORPHS`), dalla scheda `AXOLOTL_CHARACTER.md` |
+| `js/axolotl.js` | Modello procedurale di Axl, rig (anche, petto, collo, IK a due ossa per le braccia), pose, gesti, facce degli umori |
+| `js/toys.js` | Cibi (verme, gamberetto, crocchette, fragola) e palla da spiaggia |
+| `js/cursors.js` | Cursori a manina (SVG generati): mano che indica o mano aperta, con un distintivo per l'azione |
+| `js/songs.js` | I dischi del giradischi: brani di pubblico dominio scritti nota per nota, più un brano originale |
+| `js/room.js` | La stanza: arredi, luci, finestra, lampade, ciclo giorno/notte, oggetti cliccabili (lampade, giradischi, pouf, orologio da parete). Espone `floorAt`, `bounds`, `setHour`, `setClock`, `update`, `contactShadow`, `interactive`, `toggleLamp`, `toggleLights`, `setMusic`, `pouf` |
 | `js/room-textures.js` | Texture procedurali della stanza: parquet, tappeto shaggy, bouclé, velluto, scacchi, poster, foglie, dischi |
-| `js/textures.js` | Texture di Mochi (pelle, colori dei morph, occhi) e funzioni di base condivise |
-| `js/shaders.js` | Estensioni dei materiali: traslucenza della pelle, ondeggiamento (le caustiche sono spente) |
-| `js/game.js` | Stato in stile tamagotchi: bisogni, emozioni, sonno, esperienza, traguardi, salvataggio, HUD |
-| `js/audio.js` | Effetti sonori sintetizzati (Web Audio), comprese le pernacchie a tono casuale |
+| `js/textures.js` | Funzioni di base per le texture e sprite morbido |
+| `js/shaders.js` | Uniform condivise (tempo) ed estensioni dei materiali dell'acquario (non più usate da Axl) |
+| `js/game.js` | Stato in stile tamagotchi: bisogni, stati d'animo e cure, cibi e gusti, orologio, esperienza, traguardi, salvataggio, HUD |
+| `js/audio.js` | Suoni sintetizzati (Web Audio): le 7 pernacchie, lettore dei dischi, effetti |
 | `js/noise.js` | Rumore procedurale |
 
 ## La mascotte
 
-Mochi è un axolotl (*Ambystoma mexicanum*) disegnato come un personaggio da cartone, non realistico. Fa finta di poter vivere fuori dall'acqua.
+Axl (fino al 22 dicembre si chiamava Mochi) è un axolotl (*Ambystoma mexicanum*) disegnato come un personaggio da cartone. Segue la scheda **`AXOLOTL_CHARACTER.md`**: misure, colori e gesti vengono da lì e vivono in `js/character.js`.
 
-**Aspetto** (reference: axolotl illustrati, morbidi e allungati)
-- Testa grande e tonda, collo stretto, corpo lungo e affusolato, coda molto lunga che finisce in una paletta arrotondata.
-- Pelle liscia da pupazzo (le scaglie restano solo come grana leggerissima), guance rosa.
-- Occhi grandi e lucidi con un riflesso bianco; sbattono le palpebre e si chiudono quando dorme.
-- Branchie a tre lobi morbidi per lato, con la punta tonda.
-- Bocca a sorriso che si apre in base all'umore (vedi sotto), con la lingua.
-- Quattro zampe proporzionate al corpo. Braccio e avambraccio sono un unico tubo di pelle continuo, senza giunture visibili; le manine hanno dita a pallina.
-- Morph (colori): leucistico, selvatico, dorato albino, rame, melanico, GFP fluorescente. **Tutti disponibili da subito** nell'album.
+**Aspetto**
+- Testone a superellissoide (1 × 0.68 × 0.74, più largo che alto), muso pieno e mai a punta, corpo a pera senza collo, arti piccoli a tubo morbido con 4 dita tonde.
+- Occhi molto distanti, quasi tutto iride blu-viola con due riflessi uguali; si chiudono ad arco (∩ felice, ∪ nel sonno).
+- Bocca a onda proiettata sul muso: sorride a riposo, si rovescia nel broncio, aperta è un fagiolo scuro con la lingua tonda.
+- Tre branchie per lato a piuma (stelo e 12 filamenti), coda a S con una pinna a nastro che nasce a metà schiena e finisce a pala.
+- Pelle opaca con sfumature crema → rosa alle estremità e bordo luminoso lilla. Niente texture, contorni, denti o pattern.
+- Scala nella stanza: 1 unità del personaggio = 2,1 unità della stanza (Axl è alto circa 85 cm: molto più grande di prima).
+- Colori (pannello **Aspetto**): leucistico, selvatico, dorato albino, rame, melanico, GFP fluorescente.
 
-**Pose**
-- **Seduto**: la coda si avvolge a spirale come una base a cono e il busto sale dal centro, con la testa in avanti. È la posa di riposo.
-- **Cammina**: si abbassa sulle quattro zampe (coppie diagonali, passi ampi) e il corpo ondeggia.
-- **Sdraiato**: quando è triste, affamato, annoiato o assonnato.
-- **Dorme**: acciambellato a ciambella, occhi chiusi, branchie un po' giù, "z" che salgono.
+**Pose e gesti**
+- Pose: in piedi (peso su un lato che cambia), seduto a terra con le gambe avanti (giù di morale), raggomitolato a dormire.
+- Cammina ondeggiando sulle zampette; balla a tempo di musica.
+- Gesti: saluto, mani sulle guance, gioia (saltello), timidezza, curiosità, broncio, "no" con la testa, sbadiglio con stiracchiata, sospiro, pestone, calcio, mangiare (si china, raccoglie il boccone con le mani, lo porta alla bocca e mastica).
+- Principi: parte il corpo e le estremità seguono in ritardo; branchie alte = gioia, basse e indietro = tristezza, tremolanti = curiosità; occhi e testa seguono il puntatore.
 
-**Movimenti**
-- Seduto si gira di tre quarti verso chi guarda e segue con la testa il puntatore o la camera.
-- Le braccine gesticolano: salutano quando è felice, si allungano quando mangia, pendono quando è triste. Ogni zampa ha un suo piccolo movimento.
-- Le zampe dietro si ritirano contro il corpo quando è seduto.
-- La coda scodinzola quando è contento; le branchie ondeggiano, si arrossano quando è felice e si afflosciano se è triste.
+## Gioco (stile tamagotchi, con un tocco di Pokémon-io-e-te)
 
-**Bocca e umore**: sorriso aperto quando è contento o giocherellone, spalancata al risveglio, socchiusa se ha fame o è infastidito, sbadigli se ha sonno, russa piano mentre dorme, si apre quando il cibo è vicino e quando addenta.
+**Bisogni**: sazietà e felicità calano col tempo (anche a pagina chiusa, più piano, senza scendere sotto 10).
 
-## Gioco (stile tamagotchi)
+**Stati d'animo.** Dipendono dai bisogni e da tre valori nascosti (noia, rabbia, gonfiore). Ogni stato negativo si cura in modo diverso, e la cura è scritta sotto il nome di Axl:
 
-- **Nutri**: tocco sul pavimento (o pulsante *Nutri* / tasto F) → un verme cade dall'alto e rimbalza sul tappeto; Mochi si abbassa, cammina fin lì e lo mangia. Da sazio lo rifiuta scuotendo la testa e si infastidisce un po'.
-- **Coccole**: trascinare sopra Mochi. Tocco breve = buffetto. Troppe carezze di fila lo infastidiscono.
-- **Pancia**: toccandogli la pancia scappa una pernacchia. Il tono è casuale tra cinque tipi (trombone, squittio, raffica, bollicine, sbuffo lungo), con intonazione, durata e vibrato variabili. Esce una nuvoletta, la scritta cambia col tipo, Mochi arrossisce ed è imbarazzato.
-- **Bolle**: ogni tanto sale una bolla di sapone dorata e iridescente: si scoppia toccandola.
-- **Bisogni**: sazietà e felicità calano col tempo, anche a pagina chiusa (più piano, senza scendere sotto 10).
-- **Emozioni**: l'umore dipende dai bisogni e dagli eventi recenti e cambia la velocità con cui calano i bisogni:
-  - affamato → la felicità cala 2,2 volte più in fretta;
-  - annoiato (90 s senza attenzioni) → ×1,8;
-  - infastidito o brontolone → ×2,5;
-  - contentissimo o giocherellone → la felicità quasi non cala, ma viene più fame;
-  - mentre dorme consuma poco e, se non ha fame, recupera buonumore.
-- **Emozioni passeggere**: Contentissimo, Giocherellone, Pancia piena, Infastidito, Brontolone (svegliato di notte), Buongiorno!, Imbarazzato.
-- **Reazioni visibili**: scodinzola e arrossisce se è contento, scuote la testa se è infastidito, si sdraia se è giù.
-- **Progressione**: esperienza e livelli; 8 traguardi (primo pasto, buona forchetta, coccolone, acchiappabolle, sogni d'oro, stilista, cresce in fretta, pancia sensibile).
-- **Rimossi**: i pulsanti *Coccola* e *Sfida* e la sfida lampo (sono nella cronologia git, se servissero).
+| Stato | Quando | Cura | Effetto |
+|---|---|---|---|
+| Arrabbiato | Svegliato di notte, coda toccata, troppe carezze, cibo sgradito, cibo rifiutato | Lasciarlo in pace (6 s senza fastidi), mettere un disco, dargli una fragola | Felicità ×2,5, pestoni, mani sui fianchi, non balla |
+| Mal di pancia | Ha mangiato da già pieno, o troppi dolci di fila | Massaggiargli la pancia (scappa una pernacchia di sollievo) | Felicità ×1,6, mani sulla pancia |
+| Affamato | Sazietà sotto 25 | Dargli da mangiare | Felicità ×2,2 |
+| Triste | Felicità sotto 30 | Carezze sulla testa (valgono quasi il doppio) | Si siede, branchie giù |
+| Assonnato | Dalle 21:30 alle 7 | Spegnere tutte le luci: va a nanna | Sbadiglia, occhi socchiusi |
+| Annoiato | Noia sopra 60 (sale da sola) | Giocare: palla, pouf, musica, bolle | Felicità ×1,8, sospira, a volte va da solo a calciare la palla |
+
+Stati positivi: Al settimo cielo, Felice, Sazio, Tranquillo. Emozioni passeggere: Contentissimo, Giocherellone, Imbarazzato, Buongiorno!, Si scatena (balla), Bleah!, Che sollievo.
+
+**Cibo** (scelta nel dock, tasti 1–4): verme, gamberetto, crocchetta (riempie ma annoia), fragola (dolcetto, calma la rabbia). Ogni partita Axl ha un **cibo preferito** (salta di gioia) e uno **sgradito** (lo mangia ma si arrabbia): si scoprono provando e vengono segnati nella scelta. Il cibo cade dall'alto, Axl ci va, lo raccoglie e lo mangia in tre morsi; da sazio lo rifiuta.
+
+**Carezze** (trascinare su Axl) con zone diverse: testa = la adora (mani sulle guance), corpo = gli piace, pancia = pernacchia, coda = non gli piace. Tocco breve = saluto o saltello.
+
+**Pernacchie**: sette suoni fissi (secca, tremolante, umida, a raffica, sibilo, sbuffo, trombone), mai lo stesso due volte di fila. Ognuno è sintetizzato campione per campione (un "lembo" che vibra con periodo e ampiezza irregolari, pressione dell'aria che sale e cala, bollicine d'umido, risonanza del corpo), ma con un seme fisso: suona organico e ogni tipo è sempre identico. Viene calcolato una volta sola e poi riusato. Anche la scritta e la nuvoletta sono fisse per ogni tipo.
+
+**Interazioni con la stanza** (ispirate a Pokémon-io-e-te: si gioca con il personaggio attraverso gli oggetti):
+- **Palla**: toccala e rotola; Axl la rincorre e la calcia (fino a 3 volte). Se si annoia ci gioca da solo.
+- **Pouf**: toccalo e Axl ci sale con un salto, rimbalza tre volte e scende salutando.
+- **Giradischi**: toccalo per cambiare disco (il pulsante **Disco** lo accende e lo spegne). Il disco gira con l'etichetta del suo colore, il braccio si appoggia, parte un avviso con titolo e autore, Axl balla a tratti. A fine brano passa da solo al disco successivo. La musica calma la rabbia e cura la noia.
+  - Dischi, tutti liberi da copyright: *Soggiorno Soul* (brano originale generativo), *The Entertainer* (Scott Joplin, 1902), *Inno alla gioia* (Beethoven, 1824), *Per Elisa* (Beethoven, 1810 circa), *Gymnopédie n. 1* (Erik Satie, 1888). Le composizioni sono di pubblico dominio e le suona il sintetizzatore del gioco: non ci sono registrazioni né file audio.
+- **Lampade**: ogni lampada (le tre a fungo, quella ad arco, la lanterna) si accende e si spegne per conto suo quando la tocchi; il pulsante **Luci** le comanda tutte insieme. La sera, quando sono tutte spente, Axl va a nanna; accenderne una mentre dorme lo sveglia arrabbiato.
+- **Orologio da parete**: toccalo per leggere giorno e ora.
+- **Bolle dorate**: ogni tanto ne sale una, si scoppia toccandola.
+
+**Progressione**: esperienza e livelli; 12 traguardi (primo pasto, buona forchetta, buongustaio, coccolone, acchiappabolle, calciatore, trampolino, ballerino, sogni d'oro, stilista, cresce in fretta, pancia sensibile).
 
 ## Ambientazione: il soggiorno
 
@@ -75,32 +87,32 @@ Stanza pulita e colorata, in stile design anni '70 / pop (scala: 1 unità = 25 c
 - Divano blu cobalto morbido in stile Togo con cuscini a scacchi bianco/nero.
 - Poltrona in pelle nera con telaio di tubo cromato; tavolino rotondo in vetro e acciaio con vaso a scacchi e steli secchi.
 - Tavolino rosso a molla con lampada a fungo gialla; lampada a fungo rosa a terra; lampada arancio sullo scaffale.
-- Scaffale metallico con dischi, giradischi (il disco gira) e pothos ricadente.
+- Scaffale metallico con dischi, giradischi funzionante e pothos ricadente.
 - Lampada ad arco cromata con base bianca, lanterna di carta sferica appesa.
-- Specchio ondulato blu, due poster grafici senza scritte, monstera in vaso di terracotta, pouf bouclé.
-- Luce del sole dalla portafinestra a sinistra, con l'ombra degli infissi sul pavimento; pulviscolo nel raggio di sole; ombre morbide di contatto sotto i mobili e sotto Mochi.
+- Specchio ondulato blu, due poster grafici senza scritte, monstera in vaso di terracotta.
+- Orologio da parete anni '70 (cornice arancio, tacche blu, lancette nere) che segna l'ora del gioco, con il numero del giorno in una finestrella.
+- Pouf bouclé sul bordo del tappeto (in vista, per i salti di Axl) e palla da spiaggia a spicchi.
+- Luce del sole dalla portafinestra a sinistra, con l'ombra degli infissi sul pavimento; pulviscolo nel raggio di sole; ombre morbide di contatto.
 
-### Ciclo giorno/notte
+### Ciclo giornaliero
 
-Segue l'**ora reale** del dispositivo.
-- **Giorno**: sole caldo dalla finestra.
-- **Alba e tramonto** (5:30–8 e 18–20:30): sole più basso e arancio.
-- **Sera**: si accendono le lampade, con luci, alone e paralume che brillano.
-- **Notte**: luce fredda della luna; dalle 23 alle 6 le lampade restano basse e solo la lanterna fa da lucina notturna.
-- **Sonno**: Mochi dorme dalle 22 alle 7. Se lo si accarezza, gli si dà un buffetto o del cibo si sveglia brontolando e resta sveglio 40 s. Al mattino si sveglia da solo, di buonumore.
-- La luce diffusa e i riflessi usano 5 mappe d'ambiente, una per fascia di luce, create al primo uso.
+Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un giorno dura 24 minuti (1 ora = 1 minuto) e mentre Axl dorme il tempo corre 8 volte più veloce. L'ora si legge sull'orologio da parete (il giorno è nella finestrella); ora e giorno vengono salvati e vanno avanti anche a pagina chiusa.
+- **Giorno**: sole caldo dalla finestra. **Alba e tramonto** (5:30–8 e 18–20:30): sole basso e arancio.
+- **Sera**: le lampade si accendono da sole (si possono spegnere o accendere a mano; al mattino tornano automatiche).
+- **Notte**: luce fredda della luna; dalle 23 alle 6 le lampade restano basse tranne la lanterna.
+- **Sonno**: dalle 21:30 Axl è assonnato. Con tutte le luci spente va a nanna; se nessuno lo fa crolla da solo alle 23:30. Alle 7 si sveglia di buonumore. Se lo si sveglia prima brontola e resta sveglio 40 s.
 
 ## Tecnologie
 
 - HTML, CSS e JavaScript senza processo di build, pubblicabile così com'è su GitHub Pages.
-- **Three.js** `0.160.0` da CDN (import map). Attenzione: in questa versione `scene.environmentIntensity` non esiste, quindi l'intensità dell'ambiente si regola nei colori della scena d'ambiente (`room.js`, `envFor`).
+- **Three.js** `0.160.0` da CDN (import map). In questa versione `scene.environmentIntensity` non esiste (vedi `room.js`, `envFor`) e non c'è `NeutralToneMapping` consigliato dalla scheda: si usa `ACESFilmicToneMapping`.
 - Font: Fraunces (titoli) e Figtree (interfaccia).
 
 ## Requisiti di base
 
-- Funziona su desktop e mobile, al tocco e con la tastiera (F nutri, A album, H aiuto, M audio).
+- Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–4 scegli cibo, L luci, D disco, A aspetto, H aiuto, M audio).
 - Rispetta la riduzione delle animazioni del sistema.
-- Qualità adattiva: meno dettagli su telefono (`low`: meno strati del tappeto, ombre più piccole, solo due luci delle lampade), risoluzione ridotta se i fotogrammi calano.
+- Qualità adattiva: meno dettagli su telefono, risoluzione ridotta se i fotogrammi calano.
 
 ## Parametri di prova (URL)
 
@@ -109,34 +121,46 @@ Segue l'**ora reale** del dispositivo.
 | `?skipintro` | Salta il dialogo iniziale |
 | `?q=low` / `?q=high` | Forza la qualità |
 | `?hour=21.5` | Fissa l'ora del giorno |
-| `?daylen=120` | Un giorno intero dura 120 secondi (parte da `hour`, o dalle 8) |
-| `?cam=close` / `?cam=side` | Inquadrature ravvicinate; con `&pose=sit\|walk\|lie\|sleep` |
-| `?mouth=0.8` | Forza l'apertura della bocca |
+| `?daylen=120` | Un giorno intero dura 120 secondi (parte da `hour`, se c'è) |
+| `?act=feed:gamberetto,pouf,ball,music,next,lights,lamp:0,tray,album,head,belly,tail` | Azioni eseguite all'avvio (`next` = disco successivo, `lamp:N` = una sola lampada) |
+| `?cam=close` / `?cam=side` | Inquadrature ravvicinate |
+| `?pose=stand\|sit\|sleep&mood=angry&g=wave` | Blocca Axl in una posa, con un umore e un gesto |
 | `?warm=4` | Simula 4 secondi prima del primo fotogramma (utile per gli screenshot headless) |
-| `?debug` | Espone `window.__axo` (`step(n)`, stato di gioco, Mochi, cervello) |
+| `?debug` | Espone `window.__axo` (`step(n)`, stato di gioco, Axl, cervello, azioni) |
 
-## Registro della sessione (22 dicembre 2026)
+## Registro delle sessioni
 
-1. **Dall'acquario alla stanza**: il fondale subacqueo (`environment.js`, rimosso) è sostituito dal soggiorno pop in `room.js` e `room-textures.js`. Niente più acqua né caustiche; le perle dorate sono diventate bolle di sapone; il cibo cade a terra invece di affondare.
-2. **Mochi fuori dall'acqua**: seduto sulla coda sul tappeto, cammina per raggiungere il cibo; camera e HUD riallineati ai toni caldi (vetro color caffè, sfondo crema).
-3. **Personaggio da cartone**: pelle liscia, occhi grandi con riflesso e palpebre, guance rosa, branchie a lobi.
-4. **Nuove proporzioni** (dai reference): testa grande, corpo affusolato, coda molto più lunga (6,4 unità invece di 3) con paletta; da seduto la coda si arrotola a spirale sotto il busto.
-5. **Bocca** sistemata e apribile secondo l'umore; **braccia** come un unico tubo di pelle, proporzionate e più mobili.
-6. **Tamagotchi**: emozioni che reagiscono agli eventi e modulano il calo dei bisogni; tutte le skin sbloccate; pulsanti Coccola e Sfida rimossi.
-7. **Ciclo giorno/notte** sull'ora reale, con sonno, lampade e luna.
-8. **Pancia**: pernacchia con randomizzatore dei toni.
-9. **Poster e copertina del disco** senza scritte.
+**22 dicembre 2026, prima parte**
+1. **Dall'acquario alla stanza**: il fondale subacqueo è sostituito dal soggiorno pop; le perle dorate diventano bolle di sapone, il cibo cade a terra.
+2. **Axl fuori dall'acqua**, personaggio da cartone, bocca apribile, braccia a tubo unico.
+3. **Tamagotchi**: emozioni che reagiscono agli eventi; tutte le skin sbloccate.
+4. **Ciclo giorno/notte** sull'ora reale; **pancia** con pernacchia a tono casuale.
+
+**22 dicembre 2026, seconda parte** (da `FIXES.md`)
+1. **Nuovo Axl** secondo `AXOLOTL_CHARACTER.md`, molto più grande: testone, corpo a pera, branchie a piuma, coda a S con pinna, IK delle braccia, 12 gesti. Misure e colori in `js/character.js`.
+2. **Personaggio adattato alle interazioni**: cammina, si china a raccogliere il cibo e lo mangia, calcia la palla, salta sul pouf, balla, dorme raggomitolato.
+3. **Pernacchie organiche e diverse** (7 tipi sintetizzati campione per campione).
+4. **Selettore di cibi** (4 cibi, più grandi), con preferito e sgradito da scoprire.
+5. **Menu "Album" rinominato "Aspetto"**.
+6. **Stati d'animo positivi e negativi**, ognuno con la sua cura indicata nell'HUD.
+7. **Interazioni con la stanza**: palla, pouf, giradischi con musica, lampade, zone delle carezze.
+8. **Ciclo giornaliero progressivo** con orologio di gioco, giorni contati e notte accelerata.
+
+**22 dicembre 2026, terza parte**
+1. **Cursore a manina** al posto del mirino: mano che indica (oggetti, pavimento) o mano aperta (su Axl), con un distintivo per l'azione (cibo scelto, cuore, pernacchia, luce, musica, salto, palla, bolla, orologio, sonno).
+2. **Mochi diventa Axl**.
+3. **Le 7 pernacchie sono suoni fissi**: organiche ma sempre uguali.
+4. **Dischi liberi da copyright** sul giradischi (pubblico dominio + un brano originale), con cambio disco e avviso del titolo.
+5. **Orologio fisico sulla parete** al posto di quello nell'HUD.
+6. **Lampade indipendenti**: ognuna si accende e si spegne per conto suo.
 
 ## Prossimi passi
 
 1. **[DA DEFINIRE]** Pubblicazione su GitHub Pages (gestita a parte, in attesa del repository).
 2. **[DA DEFINIRE]** Pubblico e uso del sito oltre al gioco.
 3. Migliorie proposte (da scegliere):
-   - Mochi cammina nella stanza evitando i mobili, e va da solo verso un gioco (pouf, tappeto, raggio di sole).
-   - Oggetti interattivi: accendere e spegnere le lampade, avviare il giradischi con musica, aprire la finestra.
-   - Specchio che riflette davvero la stanza e Mochi (riflesso in tempo reale, costoso su telefono).
-   - Cielo visibile da una finestra sulla parete di fondo, che cambia con l'ora.
-   - Più espressioni: sopracciglia o occhi a mezzaluna quando ride, lacrimuccia da triste.
-   - Una terza necessità (energia o pulizia) e piccoli minigiochi al posto della sfida rimossa.
-   - Notifiche o promemoria ("Mochi ha fame") con un manifest PWA, per giocarci come un vero tamagotchi.
-   - Accessori sbloccabili (cappellini, papillon) al posto dei morph a livelli.
+   - Altre interazioni nella stanza: aprire la finestra, specchio in cui Axl si guarda, divano su cui fare un pisolino.
+   - Minigiochi brevi (indovina sotto quale cuscino, acchiappa le bolle a tempo).
+   - Una terza necessità (pulizia o energia) con il suo stato d'animo e la sua cura.
+   - Notifiche o promemoria ("Axl ha fame") con un manifest PWA.
+   - Accessori sbloccabili (cappellini, papillon) nel pannello Aspetto.

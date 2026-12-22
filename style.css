@@ -37,10 +37,9 @@ html, body {
     height: 100dvh;
     display: block;
     touch-action: none;
-    cursor: crosshair;
+    /* La manina vera la imposta js/cursors.js in base a cosa c'è sotto il puntatore. */
+    cursor: var(--cur-point, pointer);
 }
-#scene[data-cursor="pet"] { cursor: grab; }
-#scene[data-cursor="pet"]:active { cursor: grabbing; }
 
 .vignette {
     position: fixed;
@@ -132,8 +131,29 @@ h1 {
     background: var(--mint);
     box-shadow: 0 0 10px var(--mint);
 }
-.mood[data-mood="hungry"]::before, .mood[data-mood="sad"]::before { background: #ff7a5c; box-shadow: 0 0 10px #ff7a5c; }
-.mood[data-mood="ecstatic"]::before { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.mood[data-bad="true"]::before { background: #ff7a5c; box-shadow: 0 0 10px #ff7a5c; }
+.mood[data-mood="angry"]::before { background: #ff4f4f; box-shadow: 0 0 10px #ff4f4f; }
+.mood[data-mood="ecstatic"]::before, .mood[data-mood="dancing"]::before { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.mood[data-mood="asleep"]::before { background: #a9b6ff; box-shadow: 0 0 10px #a9b6ff; }
+/* Come si cura l'umore negativo del momento. */
+.mood-cure {
+    margin: 4px 0 0 14px;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--gold);
+}
+.mood-cure[hidden] { display: none; }
+
+/* Testo solo per i lettori di schermo (l'orologio vero è sulla parete). */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
 
 /* ---------- Dock azioni ---------- */
 .dock {
@@ -164,7 +184,7 @@ h1 {
     background: transparent;
     color: var(--ink);
     font: 600 0.75rem var(--font-ui);
-    cursor: pointer;
+    cursor: var(--cur-point, pointer);
     transition: background 0.2s, transform 0.15s;
 }
 .dock button:hover { background: rgba(255, 255, 255, 0.1); }
@@ -206,6 +226,57 @@ button:focus-visible, .morph:focus-visible {
 }
 .hint.gone { opacity: 0; }
 
+/* ---------- Scelta del cibo ---------- */
+.food-tray {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 82px);
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px;
+    width: min(440px, calc(100vw - 2 * var(--gutter)));
+    border-radius: 20px;
+    background: var(--glass-strong);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+    animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.food-tray[hidden] { display: none; }
+.food-tray button {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 3px;
+    min-height: 76px;
+    padding: 10px 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--ink);
+    font: 600 0.78rem var(--font-ui);
+    cursor: var(--cur-point, pointer);
+    transition: background 0.2s, border-color 0.2s;
+}
+.food-tray button:hover { background: rgba(255, 255, 255, 0.12); }
+.food-tray button[aria-checked="true"] { border-color: var(--pink); background: rgba(255, 142, 161, 0.16); }
+.food-tray svg, .dock svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.food-tray svg { width: 26px; height: 26px; }
+.food-tray .tag { font-size: 0.65rem; font-weight: 700; min-height: 1em; color: var(--ink-soft); }
+.food-tray .tag[data-kind="fav"] { color: var(--pink); }
+.food-tray .tag[data-kind="dis"] { color: #ffb08a; }
+
 /* ---------- Notifiche ed effetti ---------- */
 .toasts {
     position: fixed;
@@ -232,6 +303,7 @@ button:focus-visible, .morph:focus-visible {
 .toast span { font-size: 0.8rem; color: var(--ink-soft); }
 .toast.level, .toast.achievement { border-left-color: var(--gold); }
 .toast.unlock { border-left-color: var(--pink); }
+.toast.music { border-left-color: #8fa6ff; }
 .toast.out { opacity: 0; transform: translateY(-8px); }
 
 .fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
@@ -295,7 +367,7 @@ dialog h3 {
     border: 0;
     border-radius: 14px;
     font: 700 1rem var(--font-ui);
-    cursor: pointer;
+    cursor: var(--cur-point, pointer);
 }
 .cta { background: var(--pink); color: #3a0f19; }
 .cta:hover { background: #ffa5b4; }
@@ -313,7 +385,7 @@ dialog h3 {
     background: rgba(255, 255, 255, 0.1);
     color: var(--ink);
     font-size: 1.4rem;
-    cursor: pointer;
+    cursor: var(--cur-point, pointer);
 }
 .link {
     border: 0;
@@ -322,7 +394,7 @@ dialog h3 {
     color: var(--pink);
     font: inherit;
     text-decoration: underline;
-    cursor: pointer;
+    cursor: var(--cur-point, pointer);
 }
 
 .morph-grid {
@@ -343,7 +415,7 @@ dialog h3 {
     background: rgba(255, 255, 255, 0.05);
     color: var(--ink);
     font: inherit;
-    cursor: pointer;
+    cursor: var(--cur-point, pointer);
 }
 .morph[aria-pressed="true"] { border-color: var(--pink); background: rgba(255, 142, 161, 0.14); }
 .morph:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -415,7 +487,11 @@ dialog h3 {
     .mood { margin-top: 6px; font-size: 0.78rem; }
     .xp { margin-top: 6px; }
     .dock { gap: 2px; padding: 4px; border-radius: 18px; width: calc(100vw - 2 * var(--gutter)); justify-content: space-between; }
-    .dock button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 0.68rem; }
+    .dock button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 0.66rem; }
+    .dock .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .food-tray { bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 70px); }
+    .food-tray button { min-height: 68px; font-size: 0.72rem; }
+    .mood-cure { font-size: 0.7rem; }
     .hint { bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 74px); font-size: 0.75rem; border-radius: 12px; }
     .toasts { top: calc(var(--gutter) + env(safe-area-inset-top) + 110px); }
 }
@@ -433,6 +509,10 @@ dialog h3 {
     .dock button { min-width: 48px; min-height: 44px; padding: 4px 8px; flex: none; }
     .dock .label { display: none; }
     .hint { display: none; }
+    .mood-cure { display: none; }
+    .food-tray { bottom: calc(var(--gutter) + 58px); }
+    .food-tray button { min-height: 52px; padding: 6px 4px; }
+    .food-tray .tag { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

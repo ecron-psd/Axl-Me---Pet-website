@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { Axolotl, taperedTube } from "./axolotl.js";
+import { Axolotl } from "./axolotl.js";
 import { Room, FLOOR_Y } from "./room.js";
 import { shared } from "./shaders.js";
-import { Game } from "./game.js";
-import { Sound } from "./audio.js";
-import { clamp, smoothstep } from "./noise.js";
-import { vToPhi } from "./textures.js";
+import { Game, FOODS, HOURS_PER_SECOND, SLEEP_SPEEDUP, LATE, WAKE } from "./game.js";
+import { Sound, FART_WORDS } from "./audio.js";
+import { createFood, createBall } from "./toys.js";
+import { clamp } from "./noise.js";
+import { cursorCss, setCursor } from "./cursors.js";
 
 const params = new URLSearchParams(location.search);
 const coarse = matchMedia("(pointer: coarse)").matches;
@@ -32,45 +33,47 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-const CAM_DIST = 9;
-const cameraBase = new THREE.Vector3(0, -0.1, CAM_DIST);
-const cameraLook = new THREE.Vector3(0, -0.85, 0);
+const CAM_DIST = 10;
+const cameraBase = new THREE.Vector3(0, -0.05, CAM_DIST);
+const cameraLook = new THREE.Vector3(0, -0.75, 0);
 
 const env = new Room({ renderer, scene, quality });
 const sound = new Sound();
 const game = new Game(sound);
 const axo = new Axolotl({ morph: game.state.morph, quality });
 scene.add(axo.root);
-axo.root.position.set(0.3, FLOOR_Y, 0.4);
-axo.sit = 1;
-axo.resting = 1;
-axo.yaw = -Math.PI / 2 + 0.5;
+axo.root.position.set(0.3, env.floorAt(0.3, 0.2), 0.2);
+axo.yaw = 0.4;
 game.on("morph", (key) => axo.setMorph(key));
 
-// Ombra morbida di contatto sotto Mochi (il sole lo illumina solo in parte).
-const axoShadow = env.contactShadow(1, 1, 0.9);
+// Ombra morbida di contatto sotto Axl.
+const axoShadow = env.contactShadow(1, 1, 0.85);
 scene.add(axoShadow);
 
 let bounds = env.bounds(4);
+let simTime = 0;
 
-// --- Ora del giorno -----------------------------------------------------------
-// Segue l'orologio reale. Per provare: ?hour=21.5 fissa l'ora, ?daylen=120 fa durare
-// un giorno intero 120 secondi (partendo da ?hour, o dalle 8).
+// --- Orologio di gioco ---------------------------------------------------------
+// Le ore avanzano da sole: un giorno dura 24 minuti, e mentre Axl dorme il tempo corre
+// 8 volte più in fretta. Per le prove: ?hour=21.5 fissa l'ora, ?daylen=120 fa durare un
+// giorno 120 secondi (partendo da ?hour, se c'è).
 const fixedHour = params.has("hour") ? parseFloat(params.get("hour")) : null;
 const dayLength = params.has("daylen") ? parseFloat(params.get("daylen")) : null;
-function currentHour() {
-    if (dayLength) return ((fixedHour ?? 8) + (simTime / dayLength) * 24) % 24;
-    if (fixedHour !== null) return fixedHour;
-    const d = new Date();
-    return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+if (fixedHour !== null) game.state.hour = fixedHour;
+env.setHour(game.hour);
+function advanceClock(dt) {
+    if (fixedHour !== null && !dayLength) return;
+    const rate = dayLength ? 24 / dayLength : HOURS_PER_SECOND;
+    game.advanceHours(dt * rate * (game.asleep ? SLEEP_SPEEDUP : 1));
 }
-const isSleepTime = (h) => h >= 22 || h < 7;
 
 // --- Utilità schermo/mondo ------------------------------------------------
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
+const damp = THREE.MathUtils.damp;
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function toScreen(world) {
     tmp.copy(world).project(camera);
@@ -96,78 +99,134 @@ function rayToFloor(out) {
     return out.copy(r.origin).addScaledVector(r.direction, t);
 }
 
-function clampToBounds(p) {
-    p.x = clamp(p.x, bounds.minX, bounds.maxX);
-    p.z = clamp(p.z, bounds.minZ, bounds.maxZ);
+function clampToBounds(p, margin = 0) {
+    p.x = clamp(p.x, bounds.minX - margin, bounds.maxX + margin);
+    p.z = clamp(p.z, bounds.minZ - margin, bounds.maxZ + margin);
     return p;
 }
 
-// --- Cibo: vermi rossi -----------------------------------------------------
-const wormCurve = new THREE.CatmullRomCurve3(
-    Array.from({ length: 7 }, (_, i) => new THREE.Vector3((i / 6 - 0.5) * 0.24, Math.sin(i * 1.3) * 0.018, Math.cos(i * 1.1) * 0.014)),
-);
-const wormGeo = taperedTube(wormCurve, 28, 8, (t) => 0.022 * Math.sin(Math.PI * (0.06 + t * 0.88)) ** 0.5);
-const wormMat = new THREE.MeshPhysicalMaterial({
-    color: "#c41e30", roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2,
-    sheen: 1, sheenColor: new THREE.Color("#ff6a6a"), emissive: "#3a0005",
-});
-
+// --- Cibo ---------------------------------------------------------------------
 const foods = [];
+let currentFood = "verme";
+try {
+    currentFood = FOODS[localStorage.getItem("axo-food")] ? localStorage.getItem("axo-food") : "verme";
+} catch { /* archiviazione non disponibile */ }
 
-function spawnFood(pos) {
-    const mesh = new THREE.Mesh(wormGeo, wormMat);
-    mesh.castShadow = true;
-    mesh.position.copy(pos);
-    mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-    scene.add(mesh);
-    const f = { mesh, age: 0, resting: false, gone: false, fade: 1, vy: 0, bounced: false, seed: Math.random() * 10 };
+function spawnFood(kind, pos) {
+    const obj = createFood(kind);
+    obj.position.copy(pos);
+    obj.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(obj);
+    const f = { kind, obj, age: 0, resting: false, vy: 0, bounced: false, fade: 1, seed: Math.random() * 10, claimed: false };
     foods.push(f);
-    if (foods.length > 6) removeFood(foods[0]);
+    if (foods.length > 5) removeFood(foods.find((x) => !x.claimed));
     return f;
 }
 
 function removeFood(f) {
-    f.gone = true;
-    scene.remove(f.mesh);
-    foods.splice(foods.indexOf(f), 1);
+    if (!f) return;
+    scene.remove(f.obj);
+    const i = foods.indexOf(f);
+    if (i >= 0) foods.splice(i, 1);
 }
 
 function updateFoods(dt, time) {
     for (const f of [...foods]) {
         f.age += dt;
-        const m = f.mesh;
-        const p = m.position;
+        if (f.claimed) continue;
+        const o = f.obj;
+        const p = o.position;
         if (!f.resting) {
-            // Cade dalla mano e rimbalza una volta sul tappeto.
+            // Cade dall'alto e rimbalza una volta.
             f.vy -= 9.8 * dt;
             p.y += f.vy * dt;
-            const floor = env.floorAt(p.x, p.z) + 0.04;
+            const floor = env.floorAt(p.x, p.z) + o.userData.lift;
             if (p.y <= floor) {
                 p.y = floor;
                 if (!f.bounced && f.vy < -2) {
-                    f.vy *= -0.25;
+                    f.vy *= -0.28;
                     f.bounced = true;
                     sound.plop();
                 } else {
                     f.resting = true;
                     f.restAge = f.age;
-                    m.rotation.x = 0;
                 }
             }
-        } else if (f.age - f.restAge > 14) {
+        } else if (f.age - f.restAge > 30) {
             f.fade -= dt;
-            m.scale.setScalar(Math.max(0.01, f.fade));
+            o.scale.setScalar(Math.max(0.01, f.fade));
             if (f.fade <= 0) removeFood(f);
         }
         // Il verme si contorce.
-        m.rotation.y += Math.sin(time * 6 + f.seed) * dt * (f.resting ? 0.6 : 2.5);
-        m.rotation.z = Math.sin(time * 7 + f.seed) * (f.resting ? 0.25 : 0.6);
+        if (o.userData.wiggle) {
+            o.userData.wiggle.rotation.y = Math.sin(time * 5 + f.seed) * 0.25;
+            o.userData.wiggle.rotation.x = Math.sin(time * 7 + f.seed) * 0.15;
+        }
+    }
+}
+
+// --- Palla ----------------------------------------------------------------------
+const BALL_R = 0.42;
+const ball = createBall(BALL_R);
+scene.add(ball);
+const ballVel = new THREE.Vector3();
+ball.position.set(2.4, env.floorAt(2.4, 1.2) + BALL_R, 1.2);
+const ballArea = { minX: -4.6, maxX: 4.6, minZ: -2.9, maxZ: 2.7 };
+const _axis = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+
+function kickBall(dir, power) {
+    ballVel.x += dir.x * power;
+    ballVel.z += dir.z * power;
+}
+
+function updateBall(dt) {
+    const p = ball.position;
+    ballVel.multiplyScalar(Math.exp(-0.85 * dt));
+    p.x += ballVel.x * dt;
+    p.z += ballVel.z * dt;
+    for (const [k, min, max] of [["x", ballArea.minX, ballArea.maxX], ["z", ballArea.minZ, ballArea.maxZ]]) {
+        if (p[k] < min || p[k] > max) {
+            p[k] = clamp(p[k], min, max);
+            ballVel[k] *= -0.6;
+        }
+    }
+    // Urti con il pouf e con Axl.
+    const pf = env.pouf;
+    for (const [cx, cz, r, soft] of [[pf.x, pf.z, pf.r + BALL_R, 0], [axo.root.position.x, axo.root.position.z, 0.65 + BALL_R, 1]]) {
+        if (soft && poufState) continue;
+        const dx = p.x - cx;
+        const dz = p.z - cz;
+        const d = Math.hypot(dx, dz);
+        if (d < r && d > 1e-4) {
+            const nx = dx / d;
+            const nz = dz / d;
+            p.x = cx + nx * r;
+            p.z = cz + nz * r;
+            const vn = ballVel.x * nx + ballVel.z * nz;
+            if (vn < 0) {
+                ballVel.x -= (1.6 + soft * 0.2) * vn * nx;
+                ballVel.z -= (1.6 + soft * 0.2) * vn * nz;
+            }
+            if (soft) {
+                ballVel.x += nx * 0.4;
+                ballVel.z += nz * 0.4;
+            }
+        }
+    }
+    p.y = env.floorAt(p.x, p.z) + BALL_R;
+    // Rotola davvero.
+    const speed = Math.hypot(ballVel.x, ballVel.z);
+    if (speed > 1e-3) {
+        _axis.set(ballVel.z, 0, -ballVel.x).normalize();
+        _q.setFromAxisAngle(_axis, (speed * dt) / BALL_R);
+        ball.quaternion.premultiply(_q);
     }
 }
 
 // --- Bolle di sapone dorate da scoppiare ------------------------------------
 // (nel salvataggio restano "perle", per compatibilità)
-const pearlGeo = new THREE.SphereGeometry(0.2, 32, 20);
+const pearlGeo = new THREE.SphereGeometry(0.28, 32, 20);
 const pearlMat = new THREE.MeshPhysicalMaterial({
     color: "#fff2c8", roughness: 0.02, metalness: 0, iridescence: 1, iridescenceIOR: 1.33,
     iridescenceThicknessRange: [200, 700], clearcoat: 1, transparent: true, opacity: 0.4,
@@ -177,17 +236,17 @@ const glintMat = new THREE.SpriteMaterial({
     map: env.glowTex, color: "#fff1c4", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
 });
 const pearls = [];
-let pearlTimer = 8;
+let pearlTimer = 10;
 
 function spawnPearl() {
     const g = new THREE.Group();
     const bubble = new THREE.Mesh(pearlGeo, pearlMat);
     const glint = new THREE.Sprite(glintMat);
-    glint.scale.setScalar(0.16);
-    glint.position.set(-0.07, 0.08, 0.12);
+    glint.scale.setScalar(0.2);
+    glint.position.set(-0.09, 0.1, 0.16);
     g.add(bubble, glint);
     const x = THREE.MathUtils.lerp(bounds.minX, bounds.maxX, Math.random());
-    g.position.set(x, FLOOR_Y + 0.5, THREE.MathUtils.lerp(-1.5, 2.2, Math.random()));
+    g.position.set(x, FLOOR_Y + 0.6, THREE.MathUtils.lerp(-1.2, 2.2, Math.random()));
     g.scale.setScalar(0.01);
     scene.add(g);
     pearls.push({ g, seed: Math.random() * 10, popping: 0, age: 0 });
@@ -195,7 +254,6 @@ function spawnPearl() {
 
 function updatePearls(dt, time) {
     pearlTimer -= dt;
-    // Di notte, mentre dorme, niente bolle.
     if (pearlTimer <= 0 && pearls.length < 2 && !game.asleep) {
         spawnPearl();
         pearlTimer = 12 + Math.random() * 12;
@@ -212,98 +270,80 @@ function updatePearls(dt, time) {
             }
             continue;
         }
-        // Sale piano, ondeggiando e "respirando" come una vera bolla.
         const wob = 1 + Math.sin(time * 6 + p.seed) * 0.03;
         p.g.scale.set(wob, 2 - wob, wob).multiplyScalar(Math.min(1, p.age * 2));
         p.g.position.y += 0.26 * dt * motion();
         p.g.position.x += Math.sin(time * 0.9 + p.seed) * 0.22 * dt;
         p.g.position.z += Math.cos(time * 0.7 + p.seed) * 0.1 * dt;
-        if (p.g.position.y > FLOOR_Y + 6.5) {
+        if (p.g.position.y > FLOOR_Y + 7) {
             scene.remove(p.g);
             pearls.splice(pearls.indexOf(p), 1);
         }
     }
 }
 
-// --- Comportamento di Mochi ----------------------------------------------------
-// Fuori dall'acqua sta seduto sulla coda arrotolata; per spostarsi si abbassa e cammina.
-// Di notte dorme acciambellato; quando è triste, affamato o annoiato si sdraia.
+// --- Comportamento di Axl ----------------------------------------------------
+// Compiti (task): mangiare, giocare a palla, saltare sul pouf, passeggiare. Senza compiti
+// sta in piedi o seduto a seconda dell'umore, guarda chi gioca, fa gesti, balla se c'è musica.
+const WALK = 1.25; // unità al secondo
+const EAT_DIST = 1.0; // distanza tra Axl e il cibo quando lo raccoglie
+const KICK_DIST = 0.78;
 const brain = {
-    wander: new THREE.Vector3(0.3, FLOOR_Y, 0.4),
-    wanderTimer: 6,
-    mode: "sit", // sit | walk | lie | sleep
-    poseSide: 1,
-    refused: 0,
+    task: null,
+    rest: "stand",
+    idleTimer: 5,
+    gestureTimer: 6,
     wakeUntil: -1, // svegliato di notte: resta sveglio fino a quest'ora (tempo simulato)
     zTimer: 0,
-    yawn: 0,
-    fart: 0,
+    fartCooldown: 0,
+    refusedAt: -10,
+    dancing: false,
+    danceTimer: 0,
+    danced: false,
+    petCooldown: 0,
+    goingToBed: -1,
 };
-// Quanto apre la bocca per ogni umore.
-const MOUTH = { joy: 0.75, ecstatic: 0.5, playful: 0.6, morning: 0.8, happy: 0.22, hungry: 0.3, annoyed: 0.15, grumpy: 0.12, embarrassed: 0.4 };
+let poufState = null;
 const pointerWorld = new THREE.Vector3(0, 0, 3);
 let pointerActive = false;
-let lastInteraction = -10;
+let lastPointer = -10;
 const clock = new THREE.Clock();
 
-const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const damp = THREE.MathUtils.damp;
-
-function sitDown() {
-    brain.mode = "sit";
-    brain.poseSide = Math.random() < 0.5 ? -1 : 1;
-    brain.wanderTimer = 6 + Math.random() * 6;
+function setTask(task) {
+    if (brain.task?.type === "pouf") return false; // a metà salto non si interrompe
+    brain.task = task;
+    return true;
 }
 
-function pickWander() {
-    const mood = game.mood.key;
-    const r = Math.random();
-    const low = mood === "sad" || mood === "hungry" || mood === "bored";
-    const lieBias = low ? 0.5 : mood === "sleepy" ? 0.35 : 0.08;
-    const walkBias = mood === "playful" || mood === "joy" || mood === "ecstatic" ? 0.6 : low ? 0.15 : 0.4;
-    if (r < lieBias) {
-        brain.mode = "lie";
-        brain.wanderTimer = 7 + Math.random() * 6;
-    } else if (r < lieBias + walkBias) {
-        brain.mode = "walk";
-        brain.wander.set(
-            THREE.MathUtils.lerp(bounds.minX, bounds.maxX, Math.random()),
-            FLOOR_Y,
-            THREE.MathUtils.lerp(bounds.minZ, bounds.maxZ * 0.7, Math.random()),
-        );
-        brain.wanderTimer = 14;
-    } else {
-        sitDown();
-    }
+/** Cammina verso un punto; restituisce distanza e angolo residuo. */
+function steer(target, dt, speed = WALK, stop = 0.12) {
+    const pos = axo.root.position;
+    const dx = target.x - pos.x;
+    const dz = target.z - pos.z;
+    const dist = Math.hypot(dx, dz);
+    const want = Math.atan2(dx, dz);
+    const diff = wrapAngle(want - axo.yaw);
+    if (dist > stop) axo.yaw = wrapAngle(axo.yaw + clamp(diff * 4, -2.8, 2.8) * dt);
+    const sp = dist > stop ? speed * clamp((dist - stop) / 0.5, 0.3, 1) * Math.max(0, Math.cos(diff)) ** 2 : 0;
+    axo.speed = damp(axo.speed, sp, 7, dt);
+    return { dist, diff };
 }
 
-/** Reazioni visibili ai cambi d'umore (stile tamagotchi). */
-game.on("mood", (key) => {
-    if (brain.mode === "sleep") return;
-    if (key === "joy" || key === "morning") {
-        axo.wiggle = 1;
-        axo.flush = 1;
-    } else if (key === "playful") {
-        axo.wiggle = Math.max(axo.wiggle, 0.7);
-        if (brain.mode !== "walk" && Math.random() < 0.6) {
-            brain.wanderTimer = 0;
-        }
-    } else if (key === "annoyed" || key === "grumpy") {
-        axo.shake = 1;
-        sound.nope();
-    } else if (key === "bored" || key === "sad" || key === "hungry") {
-        if (brain.mode === "sit") brain.wanderTimer = Math.min(brain.wanderTimer, 1);
-    }
-});
+/** Si gira verso un angolo restando fermo. */
+function face(yaw, dt, rate = 3) {
+    axo.speed = damp(axo.speed, 0, 7, dt);
+    axo.yaw = wrapAngle(axo.yaw + clamp(wrapAngle(yaw - axo.yaw) * rate, -2.2, 2.2) * dt);
+}
 
-function chooseFood() {
-    if (game.isFull) return null;
-    const mouth = axo.mouthWorld(tmp2);
+const yawTo = (p) => Math.atan2(p.x - axo.root.position.x, p.z - axo.root.position.z);
+
+function nearestFood() {
+    if (game.isFull || game.asleep) return null;
     let best = null;
     let bestD = Infinity;
     for (const f of foods) {
-        if (f.gone) continue;
-        const d = f.mesh.position.distanceTo(mouth);
+        if (f.claimed) continue;
+        const d = f.obj.position.distanceTo(axo.root.position);
         if (d < bestD) {
             bestD = d;
             best = f;
@@ -312,161 +352,517 @@ function chooseFood() {
     return best;
 }
 
-function eat(f) {
-    const screen = toScreen(f.mesh.position);
-    removeFood(f);
-    axo.lunge = 0.001;
-    axo.flush = 1;
-    sound.gulp();
-    game.ate(screen);
+/** Reazioni visibili ai cambi d'umore. */
+game.on("mood", (key) => {
+    if (game.asleep) return;
+    if (key === "angry") {
+        axo.play("stomp");
+        sound.stomp();
+    } else if (key === "joy" || key === "morning") {
+        if (!axo.busy) axo.play(Math.random() < 0.5 ? "joy" : "wave");
+    } else if (key === "sad" || key === "bored" || key === "sleepy" || key === "bloated") {
+        brain.idleTimer = Math.min(brain.idleTimer, 1);
+    } else if (key === "curious") {
+        if (!axo.busy) axo.play("curious");
+    }
+});
+
+function startEating(f) {
+    f.claimed = true;
+    brain.task = { type: "eating", food: f };
+    const itemRoot = axo.root.worldToLocal(f.obj.position.clone());
+    axo.play("eat", {
+        item: f.obj,
+        itemRoot,
+        onBite: (i) => {
+            sound.munch();
+            if (i === 3) {
+                const screen = toScreen(axo.mouthWorld(tmp2));
+                removeFood(f);
+                sound.gulp();
+                brain.meal = { reaction: game.ate(f.kind, screen), screen };
+            }
+        },
+        onDone: () => {
+            removeFood(f);
+            brain.task = null;
+            if (brain.meal) afterMeal(brain.meal.reaction, brain.meal.screen);
+            brain.meal = null;
+        },
+    });
 }
 
-function fallAsleep() {
-    brain.mode = "sleep";
+/** Reazione al boccone appena finito: preferito, sgradito, dolcetto. */
+function afterMeal(reaction, screen) {
+    if (reaction === "love") {
+        axo.play("cheeks");
+        game.floatText(screen, "♥ ♥", "heart");
+    } else if (reaction === "dislike") {
+        axo.play("no");
+        game.floatText(screen, "bleah", "nope");
+        sound.nope();
+    } else if (reaction === "sweet") {
+        axo.play("joy");
+    }
+}
+
+function fallAsleep(putToBed) {
+    if (brain.task?.type === "pouf") return;
+    brain.task = null;
+    brain.dancing = false;
+    axo.dance = 0;
     brain.zTimer = 1;
-    game.fellAsleep();
+    game.fellAsleep(putToBed);
+    if (putToBed) game.toast("Buonanotte, Axl", "Si è addormentato al buio.", "");
 }
 
 /** Qualcuno lo disturba mentre dorme: si sveglia brontolando e resta sveglio un po'. */
 function wakeIfAsleep() {
-    if (brain.mode !== "sleep") return false;
+    if (!game.asleep) return false;
     game.wokeUp(true);
     brain.wakeUntil = simTime + 40;
-    sitDown();
+    brain.rest = "stand";
+    axo.play("stomp");
+    sound.stomp();
     return true;
 }
 
-function updateSleep(dt, hour, food) {
-    const night = isSleepTime(hour);
-    game.night = night && brain.mode !== "sleep";
-    if (brain.mode === "sleep") {
-        if (!night) {
+function updateSleep(dt) {
+    const h = game.hour;
+    const bedtime = game.isBedtime;
+    if (game.asleep) {
+        if (h >= WAKE && h < 21) {
             game.wokeUp(false);
-            sitDown();
-        } else {
-            brain.zTimer -= dt;
-            if (brain.zTimer <= 0) {
-                brain.zTimer = 2.4;
-                const head = toScreen(axo.headWorld(tmp2));
-                game.floatText({ x: head.x + 18, y: head.y - 24 }, "z", "zzz");
-            }
+            brain.wakeUntil = -1;
+            brain.rest = "stand";
+            axo.play("yawn");
+            return;
         }
-    } else if (night && !food && simTime > brain.wakeUntil && brain.mode !== "walk") {
-        fallAsleep();
+        brain.zTimer -= dt;
+        if (brain.zTimer <= 0) {
+            brain.zTimer = 2.4;
+            const head = toScreen(axo.headWorld(tmp2));
+            game.floatText({ x: head.x + 30, y: head.y - 40 }, "z", "zzz");
+        }
+        return;
+    }
+    const free = !brain.task && simTime > brain.wakeUntil;
+    if (brain.goingToBed > 0 && simTime > brain.goingToBed) {
+        brain.goingToBed = -1;
+        if (bedtime && !env.lightsAreOn && !game.asleep) fallAsleep(true);
+    }
+    if (!bedtime || !free || brain.goingToBed > 0) return;
+    // Luci spente quando ha sonno: va a nanna. Altrimenti crolla da solo a tarda notte.
+    if (!env.lightsAreOn) {
+        axo.play("yawn");
+        brain.goingToBed = simTime + 1.6;
+    } else if (h >= LATE || h < WAKE - 0.5) {
+        fallAsleep(false);
     }
 }
 
-function updateBrain(dt, time, hour) {
+function updateBrain(dt, time) {
     const pos = axo.root.position;
-    const mouth = axo.mouthWorld(new THREE.Vector3());
-    const food = chooseFood();
+    updateSleep(dt);
+    brain.petCooldown -= dt;
+
     const mood = game.mood.key;
-    updateSleep(dt, hour, food);
-    if (food && brain.mode === "sleep") wakeIfAsleep();
+    const cond = game.condition.key;
+    let look = null;
+    axo.tuck = damp(axo.tuck, 0, 8, dt);
 
-    let target = null;
-    let maxSpeed = mood === "sad" || mood === "sleepy" ? 0.45 : mood === "playful" ? 0.95 : 0.7;
-    let turnMax = 1.6;
+    if (game.asleep) {
+        axo.pose = "sleep";
+        axo.speed = damp(axo.speed, 0, 6, dt);
+        axo.dance = 0;
+        axo.moodKey = "asleep";
+        axo.look = null;
+        return;
+    }
 
-    if (food) {
-        target = food.mesh.position;
-        maxSpeed = mood === "hungry" ? 1.6 : 1.2;
-        turnMax = 2.4;
-        brain.mode = "walk";
-        brain.wanderTimer = 1.5; // appena finito, si rimette seduto
-        if (mouth.distanceTo(target) < 0.34) eat(food);
-    } else if (brain.mode !== "sleep") {
-        brain.wanderTimer -= dt;
-        if (brain.wanderTimer <= 0) {
-            if (brain.mode === "walk") sitDown();
-            else pickWander();
+    // Cibo a terra: va a mangiarlo (se non è sazio).
+    const food = nearestFood();
+    if (food && (!brain.task || brain.task.type === "wander" || brain.task.type === "ball") && !axo.busy) {
+        setTask({ type: "food", food });
+    }
+
+    const task = brain.task;
+    if (task?.type === "food") {
+        const f = task.food;
+        if (f.claimed || !foods.includes(f) || game.isFull) {
+            brain.task = null;
+        } else {
+            const fp = f.obj.position;
+            // Punto davanti al cibo, dalla parte in cui si trova Axl.
+            const dir = tmp.set(pos.x - fp.x, 0, pos.z - fp.z);
+            if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
+            dir.normalize();
+            const spot = tmp2.copy(fp).addScaledVector(dir, EAT_DIST);
+            clampToBounds(spot, 0.6);
+            const { dist } = steer(spot, dt, game.mood.key === "hungry" ? WALK * 1.35 : WALK, 0.08);
+            look = fp;
+            if (dist < 0.25 && f.resting) {
+                face(yawTo(fp), dt, 5);
+                if (Math.abs(wrapAngle(yawTo(fp) - axo.yaw)) < 0.15) startEating(f);
+            }
         }
-        if (brain.mode === "walk") target = brain.wander;
+    } else if (task?.type === "eating") {
+        axo.speed = damp(axo.speed, 0, 8, dt);
+    } else if (task?.type === "ball") {
+        look = ball.position;
+        if (simTime > task.until || task.kicks >= task.max) {
+            if (!axo.busy) {
+                brain.task = null;
+                axo.play("joy");
+            }
+        } else if (!axo.busy) {
+            // Si mette dietro la palla rispetto al centro del tappeto, poi calcia.
+            const bp = ball.position;
+            const goal = tmp.set(-bp.x * 0.6 + (Math.random() - 0.5) * 0.01, 0, -bp.z * 0.6 - 0.6);
+            const away = goal.sub(bp).setY(0);
+            if (away.lengthSq() < 0.01) away.set(0, 0, -1);
+            away.normalize();
+            const spot = tmp2.copy(bp).addScaledVector(away, -KICK_DIST);
+            const moving = Math.hypot(ballVel.x, ballVel.z) > 0.6;
+            const { dist } = steer(moving ? bp : spot, dt, WALK * 1.3, moving ? KICK_DIST : 0.1);
+            if (!moving && dist < 0.3) {
+                face(yawTo(bp), dt, 6);
+                if (Math.abs(wrapAngle(yawTo(bp) - axo.yaw)) < 0.2) {
+                    task.kicks++;
+                    axo.play("kick", {
+                        mirror: Math.random() < 0.5 ? 1 : -1,
+                        onHit: () => {
+                            const fwd = axo.forwardWorld(new THREE.Vector3());
+                            if (ball.position.distanceTo(pos) < KICK_DIST + 0.6) {
+                                fwd.x += (Math.random() - 0.5) * 0.5;
+                                kickBall(fwd.normalize(), 3.4 + Math.random());
+                                sound.kick();
+                                game.played("ball", toScreen(ball.position));
+                            }
+                        },
+                    });
+                }
+            }
+        }
+    } else if (task?.type === "pouf") {
+        updatePouf(dt, task);
+        look = null;
+    } else if (task?.type === "wander") {
+        const { dist } = steer(task.target, dt, mood === "playful" ? WALK * 1.2 : WALK * 0.85);
+        if (dist < 0.2 || simTime > task.until) brain.task = null;
+    } else {
+        // Nessun compito: fermo, rivolto di tre quarti verso chi guarda.
+        brain.idleTimer -= dt;
+        face(brain.restYaw ?? 0.4, dt, 2);
+        if (brain.idleTimer <= 0) pickIdle(cond);
     }
 
-    // Seduto sulla spirale quando sta fermo (o acciambellato se dorme), giù sulle zampe per muoversi.
-    const sleeping = brain.mode === "sleep";
-    const wantsDown = !!target || brain.mode === "lie";
-    axo.sit = damp(axo.sit, wantsDown ? 0 : 1, wantsDown ? 5 : 2, dt);
-    axo.flat = damp(axo.flat, sleeping ? 1 : 0, 1.5, dt);
-    axo.eyeOpen = damp(axo.eyeOpen, sleeping ? 0 : mood === "sleepy" ? 0.55 : 1, sleeping ? 1.2 : 4, dt);
-    const canWalk = axo.sit < 0.35;
+    // Musica: balla a tratti (se non è arrabbiato e non ha altro da fare).
+    const canDance = sound.musicOn && !brain.task && cond !== "angry" && !axo.busy;
+    brain.danceTimer -= dt;
+    if (canDance && brain.danceTimer <= 0) {
+        brain.dancing = !brain.dancing;
+        brain.danceTimer = brain.dancing ? 10 + Math.random() * 6 : 3 + Math.random() * 3;
+        if (brain.dancing) {
+            game.startedDancing();
+            brain.danced = true;
+        }
+    }
+    if (!canDance) brain.dancing = false;
+    axo.dance = brain.dancing ? 1 : 0;
+    axo.beat = sound.beat;
 
-    let desiredYaw = axo.yaw;
-    let desiredSpeed = 0;
-    if (target) {
-        const dx = target.x - mouth.x;
-        const dz = target.z - mouth.z;
-        const dist = Math.hypot(dx, dz);
-        desiredYaw = Math.atan2(-dz, dx);
-        const diff = Math.abs(wrapAngle(desiredYaw - axo.yaw));
-        desiredSpeed = canWalk ? maxSpeed * clamp(dist / 0.9, 0.15, 1) * Math.max(0.15, Math.cos(diff)) : 0;
-        if (!food && dist < 0.35) sitDown();
-    } else if (brain.mode === "sit") {
-        // Seduto: si gira di tre quarti verso chi guarda.
-        desiredYaw = -Math.PI / 2 + brain.poseSide * 0.5;
-        axo.curl = damp(axo.curl, -brain.poseSide, 1.5, dt);
+    // Gesti d'umore, ogni tanto.
+    brain.gestureTimer -= dt;
+    if (brain.gestureTimer <= 0 && !brain.task && !axo.gesture && !brain.dancing) {
+        brain.gestureTimer = 6 + Math.random() * 5;
+        const g = {
+            angry: ["stomp", "pout"], bored: ["sigh"], sleepy: ["yawn"], sad: ["pout", "sigh"], hungry: ["sigh"],
+            bloated: ["pout"], ecstatic: ["joy", "wave", "cheeks"], happy: ["wave", "curious"], calm: ["curious"],
+        }[cond];
+        if (g && Math.random() < 0.75) {
+            const name = g[Math.floor(Math.random() * g.length)];
+            axo.play(name);
+            if (name === "stomp") sound.stomp();
+        }
     }
 
-    const diff = wrapAngle(desiredYaw - axo.yaw);
-    const yawRate = clamp(diff * 2.2, -turnMax, turnMax) * (target ? 1 : 0.45);
-    axo.yawRate = damp(axo.yawRate, yawRate, 6, dt);
-    axo.yaw = wrapAngle(axo.yaw + axo.yawRate * dt);
-    axo.pitch = 0;
-    axo.roll = 0;
-    axo.resting = 1;
-    axo.speed = damp(axo.speed, desiredSpeed, 3, dt);
+    // Posa: seduto quando è giù (o rimpinzato), in piedi altrimenti.
+    const moving = !!brain.task && brain.task.type !== "eating";
+    axo.pose = !moving && brain.rest === "sit" && !brain.dancing ? "sit" : "stand";
+    axo.moodKey = brain.dancing && !game.mood.bad ? "dancing" : mood;
 
-    const fwd = axo.forwardWorld(tmp);
-    pos.x += fwd.x * axo.speed * dt;
-    pos.z += fwd.z * axo.speed * dt;
-    clampToBounds(pos);
-    // Appoggiato a terra: il punto più basso del corpo tocca il pavimento (o il pelo del tappeto).
-    pos.y = damp(pos.y, env.floorAt(pos.x, pos.z) + axo.groundOffset - 0.03, 12, dt);
+    // Sguardo: il compito, poi il puntatore, poi la camera.
+    if (!look) look = pointerActive || time - lastPointer < 4 ? pointerWorld : camera.position;
+    axo.look = look;
 
-    // La testa segue il cibo o il puntatore; seduto, altrimenti guarda verso la camera.
-    const look = sleeping ? null
-        : food ? food.mesh.position
-        : pointerActive || time - lastInteraction < 4 ? pointerWorld
-        : brain.mode === "sit" && axo.sit > 0.6 ? camera.position : null;
-    let hy = 0;
-    let hp = sleeping ? -0.25 : 0;
-    if (look) {
-        const local = tmp.copy(look).sub(axo.headWorld(tmp2)).applyQuaternion(axo.root.quaternion.clone().invert());
-        const ahead = smoothstep(-0.6, 0.2, local.x / (local.length() || 1));
-        hy = clamp(Math.atan2(-local.z, Math.max(0.05, local.x)), -0.75, 0.75) * ahead;
-        hp = clamp(Math.atan2(local.y, Math.hypot(local.x, local.z)), -0.4, 0.45) * ahead;
+    // Movimento.
+    if (!poufState) {
+        const fwd = axo.forwardWorld(tmp);
+        pos.x += fwd.x * axo.speed * dt;
+        pos.z += fwd.z * axo.speed * dt;
+        clampToBounds(pos, { food: 0.6, pouf: 3 }[brain.task?.type] ?? 0);
+        avoidPouf(pos);
+        pos.y = damp(pos.y, env.floorAt(pos.x, pos.z), 12, dt);
     }
-    axo.headYaw = damp(axo.headYaw, hy, 4, dt);
-    axo.headPitch = damp(axo.headPitch, hp, 4, dt);
+}
 
-    // Animazioni a decadimento.
-    if (axo.lunge > 0) {
-        axo.lunge += dt * 3;
-        if (axo.lunge >= 1) axo.lunge = 0;
+function avoidPouf(pos) {
+    const pf = env.pouf;
+    const r = pf.r + 0.62;
+    const dx = pos.x - pf.x;
+    const dz = pos.z - pf.z;
+    const d = Math.hypot(dx, dz);
+    if (d < r && d > 1e-4) {
+        pos.x = pf.x + (dx / d) * r;
+        pos.z = pf.z + (dz / d) * r;
     }
-    axo.flush = damp(axo.flush, 0, 0.8, dt);
-    axo.wiggle = damp(axo.wiggle, 0, 1.6, dt);
-    axo.shake = damp(axo.shake, 0, 2.5, dt);
-    const down = mood === "sad" || mood === "hungry" || mood === "bored" ? 1 : mood === "sleepy" ? 0.5 : 0;
-    axo.droop = damp(axo.droop, down, 0.5, dt);
+}
 
-    // Bocca: sorride aperta quando è contento, sbadiglia se ha sonno, russa piano se dorme,
-    // la apre in attesa quando il cibo è vicino.
-    brain.yawn -= dt;
-    if (mood === "sleepy" && brain.yawn < -6 - Math.random() * 6) brain.yawn = 1.6;
-    let mo = MOUTH[mood] ?? 0;
-    if (sleeping) mo = 0.08 + Math.max(0, Math.sin(time * 0.9)) * 0.12;
-    else if (brain.yawn > 0) mo = Math.sin((1 - brain.yawn / 1.6) * Math.PI);
-    else if (food && mouth.distanceTo(food.mesh.position) < 1.2) mo = 0.55;
-    if (brain.fart > 0) mo = 0.45;
-    if (params.has("mouth")) mo = parseFloat(params.get("mouth")); // solo per le prove
-    brain.fart -= dt;
-    axo.mouthOpen = damp(axo.mouthOpen, mo, 7, dt);
+function pickIdle(cond) {
+    const low = ["sad", "bored", "bloated", "sleepy", "hungry"].includes(cond);
+    brain.rest = low && Math.random() < 0.7 ? "sit" : "stand";
+    brain.restYaw = (Math.random() - 0.5) * 0.9;
+    brain.idleTimer = 5 + Math.random() * 6;
+    const r = Math.random();
+    // Se si annoia, a volte va da solo a dare un calcio alla palla.
+    if ((cond === "bored" && r < 0.35) || (cond === "playful" && r < 0.25)) {
+        setTask({ type: "ball", kicks: 0, max: 1, until: simTime + 10, self: true });
+        return;
+    }
+    const walk = cond === "playful" || cond === "ecstatic" || cond === "happy" ? 0.45 : low ? 0.12 : 0.3;
+    if (r < walk) {
+        const target = new THREE.Vector3(
+            THREE.MathUtils.lerp(bounds.minX, bounds.maxX, Math.random()), 0,
+            THREE.MathUtils.lerp(bounds.minZ, bounds.maxZ * 0.6, Math.random()),
+        );
+        brain.rest = "stand";
+        setTask({ type: "wander", target, until: simTime + 10 });
+    }
+}
+
+// --- Pouf: ci va, salta sopra, rimbalza, scende -----------------------------------------
+function goToPouf() {
+    if (game.asleep || brain.task?.type === "eating" || brain.task?.type === "pouf") return false;
+    brain.task = { type: "pouf", phase: "go", t: 0, bounces: 0 };
+    brain.dancing = false;
+    return true;
+}
+
+function updatePouf(dt, task) {
+    const pf = env.pouf;
+    const pos = axo.root.position;
+    const center = tmp.set(pf.x, 0, pf.z);
+    if (task.phase === "go") {
+        task.t += dt;
+        if (task.t > 10) {
+            brain.task = null; // non ci arriva: lascia perdere
+            return;
+        }
+        const dir = tmp2.set(pos.x - pf.x, 0, pos.z - pf.z);
+        if (dir.lengthSq() < 1e-3) dir.set(1, 0, 1);
+        dir.normalize();
+        const spot = dir.multiplyScalar(pf.r + 0.65).add(center);
+        const { dist } = steer(spot, dt, WALK * 1.2, 0.08);
+        if (dist < 0.25) {
+            face(yawTo(center), dt, 6);
+            if (Math.abs(wrapAngle(yawTo(center) - axo.yaw)) < 0.2) {
+                task.phase = "up";
+                task.t = 0;
+                task.from = pos.clone();
+                task.to = new THREE.Vector3(pf.x, pf.top - 0.06, pf.z);
+                poufState = task;
+                sound.boing();
+            }
+        }
+        return;
+    }
+    axo.speed = 0;
+    task.t += dt;
+    if (task.phase === "up" || task.phase === "down") {
+        const k = Math.min(1, task.t / 0.6);
+        pos.lerpVectors(task.from, task.to, k);
+        pos.y += Math.sin(Math.PI * k) * 0.45;
+        axo.tuck = Math.sin(Math.PI * k);
+        if (k >= 1) {
+            pf.squash = task.phase === "up" ? 1 : 0;
+            if (task.phase === "up") {
+                task.phase = "bounce";
+                task.t = 0;
+                axo.play("joy", { dur: 1.8 });
+            } else {
+                brain.task = null;
+                poufState = null;
+                game.played("pouf", toScreen(axo.headWorld(tmp2)));
+                axo.play("wave");
+            }
+        }
+    } else if (task.phase === "bounce") {
+        // Tre rimbalzi sul pouf.
+        const period = 0.62;
+        const k = (task.t % period) / period;
+        const n = Math.floor(task.t / period);
+        if (n !== task.bounces) {
+            task.bounces = n;
+            pf.squash = 1;
+            if (n < 3) sound.boing();
+        }
+        pos.set(pf.x, pf.top - 0.06 + Math.sin(Math.PI * k) * 0.32 * (n < 3 ? 1 : 0), pf.z);
+        axo.tuck = Math.sin(Math.PI * k) * 0.6;
+        face(0, dt, 4);
+        if (n >= 3) {
+            task.phase = "down";
+            task.t = 0;
+            task.from = pos.clone();
+            const out = new THREE.Vector3(0.6, 0, 1).normalize().multiplyScalar(pf.r + 0.75);
+            task.to = new THREE.Vector3(pf.x + out.x, 0, pf.z + out.z);
+            task.to.y = env.floorAt(task.to.x, task.to.z);
+            sound.boing();
+        }
+    }
+}
+
+// --- Pernacchietta ------------------------------------------------------------
+const puffMat = new THREE.SpriteMaterial({ map: env.glowTex, color: "#d9e89a", transparent: true, opacity: 0.6, depthWrite: false });
+const puffs = [];
+
+function fart(screen) {
+    if (simTime < brain.fartCooldown) return false;
+    brain.fartCooldown = simTime + 2.2;
+    const kind = sound.fart();
+    const relief = game.farted(screen, FART_WORDS[kind]);
+    axo.play(relief ? "cheeks" : "shy");
+    // Nuvoletta dal fondo della schiena: grandezza e quantità secondo il tipo.
+    const look = {
+        secca: [4, 0.6], tremolante: [7, 1], umida: [8, 1], raffica: [9, 0.7], sibilo: [3, 0.5], sbuffo: [12, 1.6], tromba: [10, 1.3],
+    }[kind] || [6, 1];
+    const origin = axo.hips.localToWorld(new THREE.Vector3(0, -0.05, -0.32));
+    for (let i = 0; i < look[0]; i++) {
+        const s = new THREE.Sprite(puffMat.clone());
+        if (kind === "sbuffo") s.material.color.set("#c8dc78");
+        s.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.2, (Math.random() - 0.5) * 0.4));
+        s.scale.setScalar(0.12);
+        scene.add(s);
+        const back = axo.forwardWorld(new THREE.Vector3()).multiplyScalar(-0.6);
+        puffs.push({
+            s, age: -i * (kind === "raffica" ? 0.11 : 0.05), size: look[1],
+            vel: new THREE.Vector3((Math.random() - 0.5) * 0.6 + back.x, 0.3 + Math.random() * 0.35, (Math.random() - 0.5) * 0.6 + back.z),
+        });
+    }
+    return true;
+}
+
+function updatePuffs(dt) {
+    for (const p of [...puffs]) {
+        p.age += dt;
+        if (p.age < 0) continue;
+        p.s.position.addScaledVector(p.vel, dt);
+        p.vel.multiplyScalar(0.97);
+        p.s.scale.setScalar((0.2 + p.age * 0.9) * p.size);
+        p.s.material.opacity = Math.max(0, 0.6 * (1 - p.age / 1.6));
+        if (p.age > 1.6) {
+            scene.remove(p.s);
+            p.s.material.dispose();
+            puffs.splice(puffs.indexOf(p), 1);
+        }
+    }
+}
+
+// --- Interazioni con Axl -------------------------------------------------------
+function pet(zone, screen) {
+    hideHint();
+    if (wakeIfAsleep()) return;
+    if (zone === "belly" && fart(screen)) return;
+    const r = game.petted(zone === "belly" ? "body" : zone, screen);
+    if (r === "love") {
+        sound.purr();
+        if (brain.petCooldown <= 0 && !axo.busy) {
+            brain.petCooldown = 3;
+            axo.play("cheeks");
+        }
+    } else if (r === "ok") {
+        sound.purr();
+    } else if (r === "tail") {
+        sound.nope();
+        axo.play("pout");
+    } else {
+        sound.nope();
+        axo.play("stomp");
+    }
+}
+
+function boop(zone, screen) {
+    hideHint();
+    if (wakeIfAsleep()) return;
+    if (zone === "belly" && fart(screen)) return;
+    if (zone === "tail") return pet("tail", screen);
+    sound.boop();
+    game.booped();
+    game.floatText(screen, "!", "boop");
+    if (game.condition.key === "angry") axo.play("pout");
+    else if (!axo.busy) axo.play(Math.random() < 0.5 ? "wave" : "joy");
+}
+
+// --- Interazioni con la stanza -------------------------------------------------------
+/** Interruttori: lamp = indice di una lampada (solo quella), oppure tutte insieme. */
+function toggleLights(screen, lamp = null) {
+    const single = lamp !== null && lamp !== undefined;
+    const on = single ? env.toggleLamp(lamp) : env.toggleLights();
+    sound.click();
+    const dark = !env.lightsAreOn;
+    game.floatText(screen, single ? (on ? "accesa" : dark ? "buio" : "spenta") : on ? "luci accese" : "luci spente", "boop");
+    if (on && game.asleep) wakeIfAsleep();
+    else if (dark && game.isBedtime && !game.asleep) {
+        brain.wakeUntil = -1;
+        brain.task = brain.task?.type === "pouf" ? brain.task : null;
+    }
+}
+
+/**
+ * Giradischi. next = false: acceso/spento (pulsante "Disco", tasto D).
+ * next = true: tocco sul giradischi, cambia disco (o lo accende se era spento).
+ */
+function toggleMusic(screen, next = false) {
+    const wasOn = sound.musicOn;
+    sound.unlock();
+    if (next && wasOn) sound.nextSong();
+    else sound.setMusic(!wasOn);
+    const on = sound.musicOn;
+    env.setMusic(on, sound.song.label);
+    game.music = on;
+    sound.click();
+    game.floatText(screen, on ? "♪ ♫" : "stop", "boop");
+    brain.danceTimer = 1.2;
+    brain.dancing = false;
+    if (on && game.asleep) wakeIfAsleep();
+    else if (on && !wasOn && !axo.busy) axo.play("curious");
+}
+
+// Ogni volta che parte un disco (anche da solo, a fine brano): titolo e colore dell'etichetta.
+sound.onSong = (song) => {
+    env.setMusic(sound.musicOn, song.label);
+    game.toast(`♪ ${song.title}`, `${song.author}${song.generative ? "" : `, ${song.year}`} · ${song.license}`, "music");
+};
+
+function clickBall(dirHint) {
+    hideHint();
+    const d = tmp.set(dirHint.x, 0, dirHint.z);
+    if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
+    d.normalize();
+    d.x += (Math.random() - 0.5) * 0.6;
+    kickBall(d.normalize(), 4.2);
+    sound.kick();
+    if (game.asleep) return;
+    game.played("ball", toScreen(ball.position));
+    if (game.condition.key !== "angry" && brain.task?.type !== "eating") {
+        setTask({ type: "ball", kicks: 0, max: 3, until: simTime + 16 });
+        brain.rest = "stand";
+        if (!axo.busy) axo.play("curious");
+    }
 }
 
 // --- Input ------------------------------------------------------------------
-const press = { id: null, x: 0, y: 0, time: 0, onAxo: false, stroke: 0, lastX: 0, lastY: 0 };
+const press = { id: null, x: 0, y: 0, time: 0, kind: null, zone: null, stroke: 0, lastX: 0, lastY: 0 };
 
 function hitScreen(objects, e, radius) {
     let best = null;
@@ -482,182 +878,217 @@ function hitScreen(objects, e, radius) {
     return best;
 }
 
-function hitsAxolotl() {
-    return raycaster.intersectObject(axo.root, true).length > 0;
+/** Cosa c'è sotto il puntatore: Axl (con la zona), la palla o un oggetto della stanza. */
+function pick() {
+    const targets = [axo.root, ball, ...env.interactive.map((i) => i.object)];
+    const hit = raycaster.intersectObjects(targets, true)[0];
+    if (!hit) return null;
+    if (hit.object.userData.part) return { kind: "axo", zone: axo.partAt(hit), hit };
+    return { kind: hit.object.userData.kind, lamp: hit.object.userData.lamp ?? null, hit };
 }
 
-/** Il puntatore è sulla pancia? (lato ventrale del busto, dalle coordinate uv del corpo) */
-function hitsBelly() {
-    const hit = raycaster.intersectObject(axo.root, true)[0];
-    if (!hit || hit.object !== axo.body || !hit.uv) return false;
-    const u = hit.uv.x;
-    return u > 0.12 && u < 0.34 && Math.sin(vToPhi(hit.uv.y)) < -0.3;
-}
+// --- Cursore a manina ---------------------------------------------------------
+// La mano indica (oggetti, pavimento) o si apre (su Axl); il distintivo dice cosa succede.
+const mouse = { x: 0, y: 0, inside: false, next: 0 };
+document.documentElement.style.setProperty("--cur-point", cursorCss("point"));
+setCursor(canvas, "point", currentFood);
 
-// --- Pernacchietta ------------------------------------------------------------
-const puffMat = new THREE.SpriteMaterial({ map: env.glowTex, color: "#d9e89a", transparent: true, opacity: 0.6, depthWrite: false });
-const puffs = [];
-let fartCooldown = 0;
-
-function fart(screen) {
-    if (simTime < fartCooldown) return false;
-    fartCooldown = simTime + 2.5;
-    // Il tono è casuale (vedi Sound.fart); la scritta segue il tipo uscito.
-    const words = { trombone: "prrrööt", squeak: "pfiii!", burst: "pot pot pot", bubbly: "blblbl", long: "prrrrrrt..." };
-    const kind = sound.fart();
-    game.farted(screen, words[kind] || ["prrt!", "pfff", "pot!"][Math.floor(Math.random() * 3)]);
-    axo.flush = 1;
-    axo.wiggle = 0.8;
-    brain.fart = 0.8;
-    // Nuvoletta che esce dal fondo del busto.
-    const ring = axo.ringIndex(0.3);
-    const origin = axo.root.localToWorld(axo.spine.pos[ring].clone());
-    for (let i = 0; i < 7; i++) {
-        const s = new THREE.Sprite(puffMat.clone());
-        s.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.15, (Math.random() - 0.5) * 0.3));
-        s.scale.setScalar(0.1);
-        scene.add(s);
-        puffs.push({ s, age: -i * 0.05, vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.3, (Math.random() - 0.5) * 0.5) });
+function updateCursor() {
+    if (!mouse.inside) return;
+    if (press.id !== null && press.kind === "axo") return setCursor(canvas, "stroke", game.asleep ? "zzz" : "heart");
+    const at = { clientX: mouse.x, clientY: mouse.y };
+    setNdc(at);
+    if (hitScreen(pearls.filter((p) => !p.popping).map((p) => p.g), at, 38)) return setCursor(canvas, "point", "bubble");
+    const p = pick();
+    if (p?.kind === "axo") {
+        const icon = game.asleep ? "zzz" : { head: "heart", belly: "puff" }[p.zone] ?? null;
+        return setCursor(canvas, "open", icon);
     }
-    return true;
+    if (p) return setCursor(canvas, "point", { lamp: "lamp", record: "music", pouf: "jump", ball: "ball", clock: "clock" }[p.kind] ?? null);
+    // Pavimento: si lascia cadere il cibo scelto.
+    setCursor(canvas, "point", rayToFloor(tmp) ? currentFood : null);
 }
 
-function updatePuffs(dt) {
-    for (const p of [...puffs]) {
-        p.age += dt;
-        if (p.age < 0) continue;
-        p.s.position.addScaledVector(p.vel, dt);
-        p.vel.multiplyScalar(0.97);
-        p.s.scale.setScalar(0.15 + p.age * 0.7);
-        p.s.material.opacity = Math.max(0, 0.6 * (1 - p.age / 1.5));
-        if (p.age > 1.5) {
-            scene.remove(p.s);
-            p.s.material.dispose();
-            puffs.splice(puffs.indexOf(p), 1);
-        }
-    }
-}
+canvas.addEventListener("pointerenter", (e) => {
+    mouse.inside = e.pointerType === "mouse";
+});
 
 canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.inside = true;
+        updateCursor();
+    }
     setNdc(e);
     rayToPlaneZ(1.6, pointerWorld);
     pointerActive = true;
-    lastInteraction = simTime;
-    if (press.id === e.pointerId && press.onAxo) {
+    lastPointer = simTime;
+    if (press.id === e.pointerId && press.kind === "axo") {
         press.stroke += Math.hypot(e.clientX - press.lastX, e.clientY - press.lastY);
         press.lastX = e.clientX;
         press.lastY = e.clientY;
         if (press.stroke > 90) {
             press.stroke = 0;
-            const at = { x: e.clientX, y: e.clientY - 10 };
-            if (!(hitsBelly() && brain.mode !== "sleep" && fart(at))) pet(at);
+            const p = pick();
+            pet(p?.kind === "axo" ? p.zone : press.zone, { x: e.clientX, y: e.clientY - 10 });
         }
-    } else if (e.pointerType === "mouse") {
-        canvas.dataset.cursor = hitsAxolotl() ? "pet" : "feed";
     }
 });
 
 canvas.addEventListener("pointerleave", () => {
     pointerActive = false;
+    mouse.inside = false;
 });
 
 canvas.addEventListener("pointerdown", (e) => {
     sound.unlock();
+    closeTray();
     setNdc(e);
     rayToPlaneZ(1.6, pointerWorld);
-    lastInteraction = simTime;
-    const radius = e.pointerType === "touch" ? 48 : 34;
-
+    lastPointer = simTime;
+    const radius = e.pointerType === "touch" ? 52 : 38;
     const pearl = hitScreen(pearls.filter((p) => !p.popping).map((p) => p.g), e, radius);
     if (pearl) {
         const p = pearls.find((x) => x.g === pearl);
         p.popping = 0.01;
         sound.pop();
-        game.pearl({ x: e.clientX, y: e.clientY });
+        game.played("pearl", { x: e.clientX, y: e.clientY });
         return;
     }
+    const p = pick();
     Object.assign(press, {
         id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
-        time: performance.now(), onAxo: hitsAxolotl(), stroke: 0,
+        time: performance.now(), kind: p?.kind ?? null, zone: p?.zone ?? null, lamp: p?.lamp ?? null, stroke: 0,
     });
-    if (press.onAxo) canvas.setPointerCapture(e.pointerId);
+    if (press.kind === "axo") canvas.setPointerCapture(e.pointerId);
+    updateCursor();
 });
 
 canvas.addEventListener("pointerup", (e) => {
     if (press.id !== e.pointerId) return;
     press.id = null;
+    updateCursor();
     const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
-    const quick = performance.now() - press.time < 400;
-    if (press.onAxo) {
-        if (moved < 10 && quick) {
-            setNdc(e);
-            const at = { x: e.clientX, y: e.clientY };
-            if (!(hitsBelly() && brain.mode !== "sleep" && fart(at))) boop(at);
-        }
+    const quick = performance.now() - press.time < 450;
+    const screen = { x: e.clientX, y: e.clientY };
+    setNdc(e);
+    if (press.kind === "axo") {
+        if (moved < 10 && quick) boop(press.zone, screen);
         return;
     }
-    if (moved < 14) {
-        setNdc(e);
-        const p = rayToFloor(new THREE.Vector3());
-        if (p) dropFoodAt(p, { x: e.clientX, y: e.clientY });
+    if (moved > 14) return;
+    if (press.kind === "ball") return clickBall(raycaster.ray.direction);
+    if (press.kind === "lamp") return toggleLights(screen, press.lamp);
+    if (press.kind === "record") return toggleMusic(screen, true);
+    if (press.kind === "clock") return game.floatText(screen, game.clockText(), "boop");
+    if (press.kind === "pouf") {
+        if (game.asleep) return;
+        hideHint();
+        if (goToPouf()) game.floatText(screen, "hop!", "boop");
+        return;
     }
+    const fp = rayToFloor(new THREE.Vector3());
+    if (fp) dropFoodAt(fp, screen);
 });
 
 canvas.addEventListener("pointercancel", () => {
     press.id = null;
 });
 
-/** Lascia cadere un verme dall'alto sul punto del pavimento indicato. */
-function dropFoodAt(p, screen) {
-    clampToBounds(p);
-    p.y = env.floorAt(p.x, p.z) + 1.6;
-    spawnFood(p);
+/** Lascia cadere il cibo scelto dall'alto sul punto del pavimento indicato. */
+function dropFoodAt(p, screen, kind = currentFood) {
+    clampToBounds(p, 0.4);
+    p.y = env.floorAt(p.x, p.z) + 2.2;
+    spawnFood(kind, p);
     hideHint();
-    game.interact();
-    if (game.isFull) {
-        axo.shake = 1;
+    game.state.boredom = Math.max(0, game.state.boredom - 1);
+    if (game.isFull && !game.asleep) {
+        axo.play("no");
         sound.nope();
         game.refused();
-        if (simTime - brain.refused > 6) {
-            brain.refused = simTime;
-            game.toast("Mochi è sazio", "Riprova più tardi, o coccolalo un po'.", "");
+        if (simTime - brain.refusedAt > 6) {
+            brain.refusedAt = simTime;
+            game.toast("Axl è sazio", "Riprova più tardi, o gioca un po' con lui.", "");
         }
         game.floatText(screen, "no grazie", "nope");
+    } else if (game.asleep) {
+        wakeIfAsleep();
     }
 }
 
-function feedButton() {
-    const head = axo.headWorld(new THREE.Vector3());
+function feedInFront(kind = currentFood) {
+    const head = axo.root.position.clone();
     const fwd = axo.forwardWorld(new THREE.Vector3());
-    fwd.y = 0;
-    const p = head.addScaledVector(fwd.normalize(), 1.1);
-    dropFoodAt(p, toScreen(p));
+    const p = head.addScaledVector(fwd, 1.6);
+    dropFoodAt(p, toScreen(p), kind);
 }
 
-function pet(screen) {
-    hideHint();
-    const at = screen || toScreen(axo.headWorld(new THREE.Vector3()));
-    if (wakeIfAsleep()) return;
-    if (game.petted(at)) {
-        axo.flush = 1;
-        axo.wiggle = Math.max(axo.wiggle, 0.6);
-        sound.purr();
-    }
-}
-
-function boop(screen) {
-    if (wakeIfAsleep()) return;
-    axo.wiggle = 1;
-    sound.boop();
-    game.booped();
-    game.floatText(screen, "!", "boop");
-}
-
-// --- Interfaccia: pulsanti, dialoghi, tastiera ------------------------------
+// --- Interfaccia: pulsanti, cibo, dialoghi, tastiera ------------------------------
 const dialogs = ["help", "album"].map((id) => document.getElementById(id));
+const tray = document.getElementById("food-tray");
+const foodBtn = document.getElementById("btn-food");
+
+function renderTray() {
+    const s = game.state;
+    tray.querySelectorAll("[data-food]").forEach((b) => {
+        const k = b.dataset.food;
+        b.setAttribute("aria-checked", String(k === currentFood));
+        const tag = b.querySelector(".tag");
+        tag.textContent = s.knownFav && s.favorite === k ? "♥ preferito" : s.knownDis && s.disliked === k ? "non gli piace" : "";
+        tag.dataset.kind = s.knownFav && s.favorite === k ? "fav" : "dis";
+    });
+    foodBtn.querySelector(".label").textContent = FOODS[currentFood].label;
+    const icon = tray.querySelector(`[data-food="${currentFood}"] svg`);
+    foodBtn.querySelector("svg").replaceWith(icon.cloneNode(true));
+}
+
+function openTray() {
+    renderTray();
+    tray.hidden = false;
+    foodBtn.setAttribute("aria-expanded", "true");
+    tray.querySelector(`[data-food="${currentFood}"]`).focus({ preventScroll: true });
+}
+
+function closeTray() {
+    if (tray.hidden) return;
+    tray.hidden = true;
+    foodBtn.setAttribute("aria-expanded", "false");
+}
+
+function selectFood(kind, drop = true) {
+    currentFood = kind;
+    setCursor(canvas, "point", kind);
+    try {
+        localStorage.setItem("axo-food", kind);
+    } catch { /* archiviazione non disponibile */ }
+    renderTray();
+    closeTray();
+    if (drop) feedInFront(kind);
+}
+
+tray.querySelectorAll("[data-food]").forEach((b) => b.addEventListener("click", () => {
+    sound.unlock();
+    selectFood(b.dataset.food);
+}));
+tray.addEventListener("keydown", (e) => {
+    const items = [...tray.querySelectorAll("[data-food]")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") items[(i + 1) % items.length].focus();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") items[(i - 1 + items.length) % items.length].focus();
+    else if (e.key === "Escape") {
+        closeTray();
+        foodBtn.focus();
+    } else return;
+    e.preventDefault();
+});
+document.addEventListener("pointerdown", (e) => {
+    if (!tray.hidden && !tray.contains(e.target) && !foodBtn.contains(e.target)) closeTray();
+});
 
 function openDialog(id) {
     closeDialogs();
+    closeTray();
     const d = document.getElementById(id);
     if (id === "album") game.renderAlbum();
     d.showModal();
@@ -686,20 +1117,26 @@ function renderMute() {
     muteBtn.querySelector(".label").textContent = sound.muted ? "Audio off" : "Audio on";
 }
 renderMute();
+renderTray();
 
+const centerScreen = () => ({ x: innerWidth / 2, y: innerHeight * 0.4 });
 const actions = {
-    feed: feedButton,
+    food: () => (tray.hidden ? openTray() : closeTray()),
+    feed: () => feedInFront(),
     album: () => openDialog("album"),
     help: () => openDialog("help"),
+    lights: () => toggleLights(centerScreen()),
+    music: () => toggleMusic(centerScreen()),
     sound: () => {
         sound.unlock();
         sound.setMuted(!sound.muted);
         renderMute();
     },
     reset: () => {
-        if (confirm("Ricominciare da capo? Livello, bisogni e traguardi verranno azzerati.")) {
+        if (confirm("Ricominciare da capo? Livello, bisogni, gusti e traguardi verranno azzerati.")) {
             game.reset();
             game.renderAlbum();
+            renderTray();
         }
     },
 };
@@ -713,11 +1150,18 @@ document.querySelectorAll("[data-action]").forEach((b) => {
 
 window.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
-    const map = { f: "feed", a: "album", h: "help", m: "sound" };
-    const action = map[e.key.toLowerCase()];
-    if (action && !document.querySelector("dialog[open]")) {
+    if (document.querySelector("dialog[open]")) return;
+    const key = e.key.toLowerCase();
+    const foodKeys = Object.keys(FOODS);
+    if (key >= "1" && key <= String(foodKeys.length)) {
         sound.unlock();
-        actions[action]();
+        selectFood(foodKeys[Number(key) - 1]);
+        return;
+    }
+    const map = { f: "feed", a: "album", h: "help", m: "sound", l: "lights", d: "music" };
+    if (map[key]) {
+        sound.unlock();
+        actions[map[key]]();
     }
 });
 
@@ -736,9 +1180,9 @@ function resize() {
     camera.aspect = w / h;
     camera.fov = w / h < 0.8 ? 42 : 38;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    // Lontano abbastanza da far stare Mochi e un po' di tappeto in larghezza anche su telefono verticale.
-    const dist = Math.max(CAM_DIST, 2.6 / (tanHalf * camera.aspect));
-    if (!params.get("cam")) cameraBase.set(0, -0.1 + (dist - CAM_DIST) * 0.12, dist);
+    // Lontano abbastanza da far stare Axl (branchie comprese) e un po' di tappeto anche su telefono verticale.
+    const dist = Math.max(CAM_DIST, 3.0 / (tanHalf * camera.aspect));
+    if (!params.get("cam")) cameraBase.set(0, -0.05 + (dist - CAM_DIST) * 0.1, dist);
     camera.updateProjectionMatrix();
     bounds = env.bounds(tanHalf * dist * camera.aspect);
 }
@@ -763,54 +1207,49 @@ function adaptQuality(dt) {
 
 // --- Ciclo principale ---------------------------------------------------------
 const camTarget = new THREE.Vector3();
+const lookAt = new THREE.Vector3();
+let camLift = 0; // la camera sale quando Axl è in alto (sul pouf)
 let running = true;
+let frozen = false; // ?pose: Axl resta nella posa di prova
 
-let simTime = 0;
 function simulate(dt) {
     simTime += dt;
     const time = simTime;
     const m = motion();
-    const hour = currentHour();
+    advanceClock(dt);
+    const hour = game.hour;
     shared.uTime.value = time;
     env.setHour(hour);
+    env.setClock(hour, game.state.day);
     env.update(dt, time, m);
     updateFoods(dt, time);
+    updateBall(dt);
     updatePearls(dt, time);
     updatePuffs(dt);
-    updateBrain(dt, time, hour);
+    if (!frozen) updateBrain(dt, time);
     axo.update(dt, time, m);
     updateAxoShadow();
-    game.tick(dt);
+    game.tick(dt, { dancing: brain.dancing && !game.asleep });
+    game.renderClock(hour);
 }
 
-const spineWorld = new THREE.Vector3();
 function updateAxoShadow() {
-    // Centro della sagoma a terra: media di alcuni punti della spina dorsale.
-    const sp = axo.spine.pos;
-    let cx = 0;
-    let cz = 0;
-    let k = 0;
-    for (let i = 0; i < sp.length; i += 10) {
-        spineWorld.copy(sp[i]);
-        axo.root.localToWorld(spineWorld);
-        cx += spineWorld.x;
-        cz += spineWorld.z;
-        k++;
-    }
-    cx /= k;
-    cz /= k;
+    // Ombra sotto corpo e coda, ruotata con Axl; sparisce quando salta sul pouf.
     const pos = axo.root.position;
-    axoShadow.position.set(cx, env.floorAt(pos.x, pos.z) + 0.12, cz);
-    const len = THREE.MathUtils.lerp(4.4, 2.2, axo.sit);
-    axoShadow.scale.set(len, THREE.MathUtils.lerp(1.2, 2.0, axo.sit), 1);
+    const back = axo.forwardWorld(tmp).multiplyScalar(-0.45);
+    axoShadow.position.set(pos.x + back.x, env.floorAt(pos.x, pos.z) + 0.12, pos.z + back.z);
+    axoShadow.scale.set(2.3, 3.0, 1);
     axoShadow.rotation.z = axo.yaw;
+    axoShadow.material.opacity = poufState ? 0 : 0.85;
 }
 
-// Solo per i test: ?debug espone un passo di simulazione senza rendering.
+// Solo per i test: ?debug espone lo stato e alcune azioni.
 if (params.has("debug")) {
     window.__axo = {
         step: (n) => { for (let i = 0; i < n; i++) simulate(0.05); },
-        foods, game, axo, brain,
+        foods, game, axo, brain, env, sound, ball, actions,
+        camera, feed: (k) => feedInFront(k), pouf: goToPouf, kick: () => clickBall(new THREE.Vector3(0.3, 0, -1)),
+        pet: (zone) => pet(zone, centerScreen()), boop: (zone) => boop(zone, centerScreen()),
     };
 }
 
@@ -824,29 +1263,56 @@ function frame() {
     // Leggero parallasse della camera con il puntatore.
     const px = pointerActive ? ndc.x : 0;
     const py = pointerActive ? ndc.y : 0;
-    camTarget.set(cameraBase.x + px * 0.35 * m, cameraBase.y + py * 0.2 * m, cameraBase.z);
+    const lift = Math.max(0, axo.root.position.y - env.floorAt(axo.root.position.x, axo.root.position.z));
+    camLift = damp(camLift, lift, 2.5, dt);
+    camTarget.set(cameraBase.x + px * 0.35 * m, cameraBase.y + py * 0.2 * m + camLift * 0.5, cameraBase.z);
     camera.position.x = damp(camera.position.x, camTarget.x, 2, dt);
     camera.position.y = damp(camera.position.y, camTarget.y, 2, dt);
     camera.position.z = damp(camera.position.z, camTarget.z, 2, dt);
-    camera.lookAt(cameraLook);
+    camera.lookAt(lookAt.copy(cameraLook).setY(cameraLook.y + camLift * 0.85));
 
     renderer.render(scene, camera);
     adaptQuality(dt);
+    // Anche col mouse fermo la manina si aggiorna (Axl o la palla possono passarci sotto).
+    if (mouse.inside && press.id === null && performance.now() > mouse.next) {
+        mouse.next = performance.now() + 150;
+        updateCursor();
+    }
 }
 
-// Inquadrature di prova: ?cam=close (primo piano), ?cam=side; ?pose=walk|lie|sleep.
+// Inquadrature di prova: ?cam=close (primo piano), ?cam=side; ?pose=stand|sit|sleep; ?mood=...; ?g=gesto.
 if (params.get("cam")) {
     const close = params.get("cam") === "close";
     const side = params.get("cam") === "side";
-    cameraBase.set(close ? 1.0 : side ? 5.5 : 0, close ? -0.2 : -0.6, close ? 5 : side ? 2 : 6.5);
-    axo.root.position.set(0, FLOOR_Y, 0);
-    cameraLook.set(0, close ? -0.9 : -1.3, 0);
-    brain.mode = params.get("pose") || "sit";
-    brain.wanderTimer = 999;
-    if (brain.mode === "sleep") brain.wakeUntil = Infinity;
+    cameraBase.set(close ? 1.0 : side ? 6 : 0, close ? 0.2 : -0.4, close ? 6.5 : side ? 2.5 : 8);
+    cameraLook.set(0, close ? -0.4 : -1.0, 0);
+    axo.root.position.set(0, env.floorAt(0, 0), 0);
+    axo.yaw = close ? 0.25 : side ? Math.PI / 2 : 0.3;
 }
+if (params.has("pose")) {
+    frozen = true;
+    axo.pose = params.get("pose");
+    axo.moodKey = params.get("mood") || (axo.pose === "sleep" ? "asleep" : "calm");
+    axo.look = camera.position;
+}
+// Azioni di prova all'avvio: ?act=feed:gamberetto,pouf,ball,music,lights,belly,head
+for (const a of (params.get("act") || "").split(",").filter(Boolean)) {
+    const [name, arg] = a.split(":");
+    if (name === "feed") feedInFront(arg || currentFood);
+    else if (name === "pouf") goToPouf();
+    else if (name === "ball") clickBall(new THREE.Vector3(0.3, 0, -1));
+    else if (name === "music") toggleMusic(centerScreen());
+    else if (name === "lights") toggleLights(centerScreen());
+    else if (name === "lamp") toggleLights(centerScreen(), Number(arg));
+    else if (name === "next") toggleMusic(centerScreen(), true);
+    else if (name === "tray") openTray();
+    else if (name === "album") openDialog("album");
+    else pet(name, centerScreen());
+}
+if (params.get("g")) axo.play(params.get("g"), { mirror: 1 });
 camera.position.copy(cameraBase);
-// Solo per le prove: ?warm=N simula N secondi prima del primo fotogramma (pose e luci già assestate).
+camera.lookAt(cameraLook);
+// Solo per le prove: ?warm=N simula N secondi prima del primo fotogramma.
 if (params.has("warm")) for (let i = 0, n = parseFloat(params.get("warm")) * 20; i < n; i++) simulate(0.05);
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
