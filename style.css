@@ -1,9 +1,10 @@
 :root {
     --ink: #f3efe9;
     --ink-soft: rgba(243, 239, 233, 0.72);
-    --glass: rgba(10, 38, 44, 0.52);
-    --glass-strong: rgba(9, 32, 38, 0.86);
-    --line: rgba(220, 246, 240, 0.16);
+    /* Vetro caldo color caffè: leggibile sulle pareti chiare e sul tappeto pop. */
+    --glass: rgba(52, 30, 24, 0.55);
+    --glass-strong: rgba(44, 25, 20, 0.9);
+    --line: rgba(255, 232, 214, 0.18);
     --pink: #ff8ea1;
     --pink-deep: #e2516c;
     --gold: #ffcf6b;
@@ -21,7 +22,7 @@ html, body {
     margin: 0;
     height: 100%;
     overflow: hidden;
-    background: #0b2c33;
+    background: #efe7dc;
     color: var(--ink);
     font-family: var(--font-ui);
     -webkit-font-smoothing: antialiased;
@@ -45,7 +46,7 @@ html, body {
     position: fixed;
     inset: 0;
     pointer-events: none;
-    background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(2, 14, 18, 0.55) 100%);
+    background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(60, 30, 18, 0.32) 100%);
 }
 
 /* ---------- HUD in alto ---------- */
@@ -180,7 +181,6 @@ h1 {
     stroke-linejoin: round;
 }
 #btn-sound[aria-pressed="false"] .wave { opacity: 0.2; }
-body.in-challenge .dock button:not(.secondary) { opacity: 0.4; pointer-events: none; }
 
 button:focus-visible, .morph:focus-visible {
     outline: 2px solid var(--gold);
@@ -205,27 +205,6 @@ button:focus-visible, .morph:focus-visible {
     transition: opacity 0.6s;
 }
 .hint.gone { opacity: 0; }
-
-/* ---------- Sfida ---------- */
-.challenge-hud {
-    position: fixed;
-    top: calc(var(--gutter) + env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    padding: 10px 18px;
-    border-radius: 999px;
-    background: var(--glass-strong);
-    border: 1px solid var(--line);
-    font-variant-numeric: tabular-nums;
-    pointer-events: none;
-}
-.challenge-hud[hidden] { display: none; }
-.ch-time b { font: 800 1.8rem var(--font-display); color: var(--gold); }
-.ch-score b { font-size: 1.2rem; }
-.ch-combo { color: var(--pink); font-weight: 700; }
 
 /* ---------- Notifiche ed effetti ---------- */
 .toasts {
@@ -252,7 +231,7 @@ button:focus-visible, .morph:focus-visible {
 .toast strong { font-size: 0.9rem; }
 .toast span { font-size: 0.8rem; color: var(--ink-soft); }
 .toast.level, .toast.achievement { border-left-color: var(--gold); }
-.toast.unlock, .toast.challenge { border-left-color: var(--pink); }
+.toast.unlock { border-left-color: var(--pink); }
 .toast.out { opacity: 0; transform: translateY(-8px); }
 
 .fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
@@ -267,9 +246,10 @@ button:focus-visible, .morph:focus-visible {
 }
 .float.xp { color: var(--gold); }
 .float.heart { color: var(--pink); font-size: 1.8rem; }
-.float.score { color: var(--gold); font: 800 1.6rem var(--font-display); }
 .float.boop { color: #fff; font-size: 1.6rem; }
 .float.nope { color: #ffd0c2; font-size: 0.9rem; }
+.float.zzz { color: #dfe6ff; font: 800 1.5rem var(--font-display); animation-duration: 2.4s; }
+.float.fart { color: #e3f0a0; font: 800 1.4rem var(--font-display); }
 
 /* ---------- Dialoghi ---------- */
 dialog {
@@ -286,7 +266,7 @@ dialog {
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 dialog[open] { animation: pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
-dialog::backdrop { background: rgba(2, 14, 18, 0.45); }
+dialog::backdrop { background: rgba(40, 20, 12, 0.45); }
 dialog h2 {
     margin: 0 0 8px;
     font: 800 clamp(1.5rem, 4vw, 2rem) / 1.1 var(--font-display);
@@ -404,10 +384,6 @@ dialog h3 {
 .achievements li.done { opacity: 1; }
 .achievements li.done::before { background: var(--gold); border-color: var(--gold); }
 
-#result { text-align: center; }
-.big-score { margin: 8px 0 0; font: 800 3.4rem/1 var(--font-display); color: var(--gold); }
-.big-score span { font-size: 4.2rem; }
-.result-meta { color: var(--ink-soft); }
 
 .fallback {
     position: fixed;
@@ -416,7 +392,7 @@ dialog h3 {
     place-items: center;
     padding: 24px;
     text-align: center;
-    background: #0b2c33;
+    background: #3a2219;
 }
 .fallback[hidden] { display: none; }
 
@@ -442,7 +418,6 @@ dialog h3 {
     .dock button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 0.68rem; }
     .hint { bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 74px); font-size: 0.75rem; border-radius: 12px; }
     .toasts { top: calc(var(--gutter) + env(safe-area-inset-top) + 110px); }
-    .challenge-hud { top: auto; bottom: calc(var(--gutter) + env(safe-area-inset-bottom) + 76px); }
 }
 
 @media (max-width: 380px) {
@@ -456,7 +431,6 @@ dialog h3 {
     .mood, .xp span { display: none; }
     .dock { width: auto; gap: 4px; padding: 4px; }
     .dock button { min-width: 48px; min-height: 44px; padding: 4px 8px; flex: none; }
-    .challenge-hud { top: calc(var(--gutter) + env(safe-area-inset-top)); bottom: auto; }
     .dock .label { display: none; }
     .hint { display: none; }
 }

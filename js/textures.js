@@ -1,4 +1,4 @@
-// Texture procedurali: pelle squamata dell'axolotl, sabbia, corteccia.
+// Texture procedurali di Mochi (pelle, colori dei morph, occhi) e funzioni di base condivise.
 import * as THREE from "three";
 import { mulberry32, createNoise2D, fbm2, smoothstep } from "./noise.js";
 
@@ -53,7 +53,7 @@ export const MORPHS = {
     },
 };
 
-function canvas(w, h) {
+export function canvas(w, h) {
     const c = document.createElement("canvas");
     c.width = w;
     c.height = h;
@@ -65,7 +65,7 @@ function hexToRgb(hex) {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function finishTexture(c, { srgb = false, repeat = [1, 1], wrap = true } = {}) {
+export function finishTexture(c, { srgb = false, repeat = [1, 1], wrap = true } = {}) {
     const t = new THREE.CanvasTexture(c);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -76,7 +76,7 @@ function finishTexture(c, { srgb = false, repeat = [1, 1], wrap = true } = {}) {
 }
 
 /** Converte una mappa d'altezza (tileable) in normal map. */
-function heightToNormal(height, size, strength, ctx) {
+export function heightToNormal(height, size, strength, ctx) {
     const img = ctx.createImageData(size, size);
     const d = img.data;
     const at = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
@@ -267,56 +267,6 @@ export function createEyeTexture(kind) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 128);
     return finishTexture(c, { srgb: true, wrap: false });
-}
-
-/** Sabbia: colore granuloso e normal map con increspature. */
-export function createSandMaps({ size = 512, seed = 21 } = {}) {
-    const noise = createNoise2D(seed, 64);
-    const height = new Float32Array(size * size);
-    const cc = canvas(size, size);
-    const cctx = cc.getContext("2d");
-    const img = cctx.createImageData(size, size);
-    const rand = mulberry32(seed);
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const u = x / size;
-            const v = y / size;
-            const warp = fbm2(noise, u * 4, v * 4, 3) * 2.5;
-            const ripple = Math.sin((u * 6 + warp) * Math.PI * 2) * 0.5 + 0.5;
-            const grain = rand();
-            const i = y * size + x;
-            height[i] = ripple * 0.6 + fbm2(noise, u * 32, v * 32, 3) * 0.3 + grain * 0.18;
-            const tone = 0.82 + fbm2(noise, u * 8, v * 8, 3) * 0.25 + (grain - 0.5) * 0.22;
-            const pebble = grain > 0.985 ? 0.55 : 1;
-            img.data[i * 4] = 150 * tone * pebble;
-            img.data[i * 4 + 1] = 132 * tone * pebble;
-            img.data[i * 4 + 2] = 100 * tone * pebble;
-            img.data[i * 4 + 3] = 255;
-        }
-    }
-    cctx.putImageData(img, 0, 0);
-    const nc = canvas(size, size);
-    heightToNormal(height, size, 2.2, nc.getContext("2d"));
-    return {
-        color: finishTexture(cc, { srgb: true, repeat: [12, 9] }),
-        normal: finishTexture(nc, { repeat: [12, 9] }),
-    };
-}
-
-/** Corteccia / roccia: rumore stirato in una direzione. */
-export function createBarkNormal({ size = 256, seed = 33, stretch = 6 } = {}) {
-    const noise = createNoise2D(seed, 32);
-    const height = new Float32Array(size * size);
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const u = x / size;
-            const v = y / size;
-            height[y * size + x] = fbm2(noise, u * 32, (v * 32) / stretch, 5);
-        }
-    }
-    const nc = canvas(size, size);
-    heightToNormal(height, size, 6, nc.getContext("2d"));
-    return finishTexture(nc, { repeat: [2, 6] });
 }
 
 /** Sprite morbido per particelle e bolle. */
