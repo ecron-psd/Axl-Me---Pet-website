@@ -2,35 +2,126 @@
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Simulazioni 3D in tempo reale, direttamente nel browser.">
-    <title>Site 1 - Web Design II</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Mochi, un axolotl 3D da nutrire, coccolare e far crescere, direttamente nel browser.">
+    <meta name="theme-color" content="#0b2c33">
+    <title>Mochi — axolotl 3D</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='20' fill='%23f1c9c3'/%3E%3Cpath d='M14 28l-8-8M14 34l-10-2M50 28l8-8M50 34l10-2' stroke='%23d8455f' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='34' r='3' fill='%23111'/%3E%3Ccircle cx='40' cy='34' r='3' fill='%23111'/%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap">
-    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Figtree:wght@400;600;700&display=swap">
     <link rel="stylesheet" href="style.css">
+    <script type="importmap">
+        { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+    </script>
 </head>
-<body class="min-h-screen overflow-hidden font-sans leading-normal text-[#d9cfc4] antialiased">
+<body>
+    <canvas id="scene" data-cursor="feed" aria-label="Acquario 3D con Mochi, l'axolotl. Tocca l'acqua per dargli da mangiare, trascina su di lui per accarezzarlo."></canvas>
+    <div class="vignette" aria-hidden="true"></div>
 
-    <!-- Finestra a sesto acuto con rosone, sullo sfondo -->
-    <svg class="pointer-events-none fixed left-1/2 top-1/2 h-[min(92vh,900px)] -translate-x-1/2 -translate-y-1/2 fill-none stroke-[rgba(140,12,24,0.55)] stroke-2 drop-shadow-[0_0_12px_rgba(140,12,24,0.6)]" viewBox="0 0 400 640" aria-hidden="true">
-        <path d="M20 640 V300 Q20 90 200 10 Q380 90 380 300 V640" />
-        <path d="M60 640 V310 Q60 130 200 60 Q340 130 340 310 V640" />
-        <circle cx="200" cy="230" r="78" />
-        <circle cx="200" cy="230" r="26" />
-        <g transform="translate(200 230)">
-            <path d="M0 -78 V-26 M0 26 V78 M-78 0 H-26 M26 0 H78 M-55 -55 L-18 -18 M18 18 L55 55 M55 -55 L18 -18 M-18 18 L-55 55" />
-        </g>
-        <path d="M200 308 V640 M130 400 Q130 340 200 318 Q270 340 270 400 V640 M130 400 V640" />
-    </svg>
+    <header class="hud-top">
+        <section class="card profile" aria-label="Mochi">
+            <div class="name-row">
+                <h1>Mochi</h1>
+                <span class="level" id="level">Lv 1</span>
+            </div>
+            <div class="xp" aria-label="Esperienza">
+                <div class="track"><i id="xp-bar"></i></div>
+                <span id="xp-text">0 / 100 XP</span>
+            </div>
+            <p class="mood" id="mood" aria-live="polite">Felice</p>
+        </section>
 
-    <!-- Testo sullo sfondo, dietro al personaggio -->
-    <h1 class="pointer-events-none fixed inset-x-0 bottom-[6vh] text-center font-[UnifrakturMaguntia,serif] text-[clamp(1.4rem,2.4vw,2rem)] font-normal leading-none tracking-[0.04em] text-[rgba(217,207,196,0.75)] drop-shadow-[0_0_18px_rgba(140,12,24,0.9)]">sito prova 1</h1>
+        <section class="card stats" aria-label="Bisogni">
+            <div class="stat">
+                <span class="stat-label">Sazietà <b id="hunger-val">70</b></span>
+                <div class="track hunger"><i id="hunger-bar"></i></div>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Felicità <b id="happy-val">70</b></span>
+                <div class="track happy"><i id="happy-bar"></i></div>
+            </div>
+        </section>
+    </header>
 
-    <!-- Personaggio 3D a tutto schermo -->
-    <div id="stage" class="fixed inset-0" aria-hidden="true"></div>
+    <div class="challenge-hud" id="challenge-hud" hidden>
+        <span class="ch-time"><b id="ch-time">30</b>s</span>
+        <span class="ch-score">Punti <b id="ch-score">0</b></span>
+        <span class="ch-combo" id="ch-combo"></span>
+    </div>
 
-    <script type="module" src="dragon.js"></script>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div class="fx" id="fx" aria-hidden="true"></div>
+    <p class="hint" id="hint">Tocca l'acqua per dargli un verme · trascina su Mochi per accarezzarlo</p>
+
+    <nav class="dock" aria-label="Azioni">
+        <button type="button" data-action="feed" aria-keyshortcuts="F">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15c2-4 5 2 7-2s5 2 7-2" /><circle cx="19" cy="11" r="1.2" /></svg>
+            <span class="label">Nutri</span>
+        </button>
+        <button type="button" data-action="pet" aria-keyshortcuts="C">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.5A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.5C19 15.6 12 20 12 20z" /></svg>
+            <span class="label">Coccola</span>
+        </button>
+        <button type="button" data-action="challenge" class="primary" aria-keyshortcuts="S">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7" /><path d="M12 9v4l2.5 2M10 3h4" /></svg>
+            <span class="label">Sfida</span>
+        </button>
+        <button type="button" data-action="album" aria-keyshortcuts="A">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></svg>
+            <span class="label">Album</span>
+        </button>
+        <button type="button" data-action="help" class="secondary" aria-keyshortcuts="H">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9.8 9.5a2.3 2.3 0 0 1 4.4.8c0 1.6-2.2 2-2.2 3.4M12 16.6v.1" /></svg>
+            <span class="label">Aiuto</span>
+        </button>
+        <button type="button" data-action="sound" id="btn-sound" class="secondary" aria-keyshortcuts="M" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 3V7L8 10H5z" /><path class="wave" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" /></svg>
+            <span class="label">Audio on</span>
+        </button>
+    </nav>
+
+    <dialog id="help" aria-labelledby="help-title">
+        <h2 id="help-title">Ciao, sono Mochi</h2>
+        <p class="lead">Un axolotl: un anfibio messicano che resta "bambino" per tutta la vita, con le branchie piumate fuori dalla testa.</p>
+        <ul class="howto">
+            <li><b>Nutri</b> Tocca l'acqua: cade un verme e Mochi nuota a mangiarlo.</li>
+            <li><b>Coccola</b> Trascina il dito o il mouse sopra di lui. Un tocco veloce è un buffetto.</li>
+            <li><b>Perle</b> Ogni tanto sale una bolla dorata: scoppiala per guadagnare esperienza.</li>
+            <li><b>Sfida</b> 30 secondi: tocca i vermi luminosi prima che scappino. Più ne prendi di fila, più vale la combo.</li>
+            <li><b>Album</b> Salendo di livello sblocchi nuovi colori (morph) e traguardi.</li>
+        </ul>
+        <p class="small">Fame e felicità calano col tempo, anche a pagina chiusa. Scorciatoie: F nutri, C coccola, S sfida, A album, M audio.</p>
+        <form method="dialog"><button class="cta" autofocus>Inizia</button></form>
+    </dialog>
+
+    <dialog id="album" aria-labelledby="album-title">
+        <div class="dialog-head">
+            <h2 id="album-title">Album</h2>
+            <form method="dialog"><button class="close" aria-label="Chiudi">×</button></form>
+        </div>
+        <h3>Morph</h3>
+        <div class="morph-grid" id="morph-grid"></div>
+        <h3>Traguardi</h3>
+        <ul class="achievements" id="achievement-list"></ul>
+        <p class="small">Record nella sfida: <b id="best-score">0</b> · <button type="button" class="link" data-action="reset">Ricomincia da capo</button></p>
+    </dialog>
+
+    <dialog id="result" aria-labelledby="result-title">
+        <h2 id="result-title">Tempo scaduto</h2>
+        <p class="big-score"><span id="result-score">0</span> punti</p>
+        <p class="result-meta"><span id="result-xp">+0 XP</span> · <span id="result-note"></span></p>
+        <div class="row">
+            <form method="dialog"><button class="ghost">Chiudi</button></form>
+            <button type="button" class="cta" data-action="again">Rigioca</button>
+        </div>
+    </dialog>
+
+    <div class="fallback" id="fallback" hidden>
+        <p>Il tuo browser non supporta WebGL: Mochi non riesce a nuotare qui. Prova con un browser aggiornato.</p>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>

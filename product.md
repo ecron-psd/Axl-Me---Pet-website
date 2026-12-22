@@ -1,93 +1,64 @@
-# Product — Sito di simulazione 3D
+# Product — Mochi, axolotl 3D
 
 > Documento di lavoro. Le sezioni segnate **[DA DEFINIRE]** sono decisioni ancora aperte.
 
 ## In una frase
 
-Un sito che mostra simulazioni 3D in tempo reale direttamente nel browser, guidato da una mascotte 3D che reagisce all'utente.
+Un piccolo gioco nel browser: Mochi, un axolotl 3D fotorealistico, vive in un acquario e va nutrito, coccolato e fatto crescere.
 
-## Stato attuale
+## File
 
 | File | Contenuto |
 |---|---|
-| `index.html` | Pagina principale: mascotte 3D a tutto schermo (Three.js) con stile Tailwind e il testo "sito prova 1" sullo sfondo |
-| `dragon.js` | Scena Three.js essenziale e animazione della mascotte |
-| `style.css` | Regola minima per il canvas Three.js |
-
-## Cosa fa il prodotto
-
-**[DA DEFINIRE]** Il tipo di simulazione non è ancora scelto. Possibili direzioni:
-
-- **Fisica**: corpi rigidi, gravità, collisioni, fluidi.
-- **Scientifica / didattica**: sistema solare, molecole, onde.
-- **Configuratore**: oggetti 3D da ruotare, modificare e personalizzare.
-- **Sandbox creativa**: l'utente costruisce una scena e la anima.
-
-Domande a cui rispondere:
-
-1. Chi la usa e perché (studenti, curiosi, clienti, portfolio)?
-2. L'utente guarda la simulazione o ci interagisce?
-3. Ci sono parametri da regolare (velocità, massa, quantità)?
-4. Serve salvare o condividere una simulazione?
-
-## Pubblico
-
-**[DA DEFINIRE]** Il pubblico principale è ancora da scegliere. Il progetto nasce come esercizio del corso Web Design II.
+| `index.html` | Pagina, HUD, dock delle azioni, dialoghi (aiuto, album, risultato sfida) |
+| `style.css` | Stile dell'interfaccia, responsive (telefono verticale/orizzontale, tablet, desktop) |
+| `js/main.js` | Renderer, camera, input, comportamento dell'axolotl, cibo, perle, sfida, ciclo principale |
+| `js/axolotl.js` | Modello procedurale dell'axolotl e sua animazione |
+| `js/environment.js` | Ambientazione (fondale d'acquario). Sostituibile: espone `floorAt`, `bounds`, `update` |
+| `js/textures.js` | Texture procedurali: pelle squamata, colori dei morph, occhi, sabbia, corteccia |
+| `js/shaders.js` | Estensioni dei materiali: caustiche, traslucenza della pelle, ondeggiamento delle piante |
+| `js/game.js` | Stato di gioco, salvataggio, livelli, traguardi, aggiornamento HUD |
+| `js/audio.js` | Effetti sonori sintetizzati (Web Audio) |
+| `js/noise.js` | Rumore procedurale |
 
 ## La mascotte
 
-Un drago alato, originale, rosso cremisi e antracite con dettagli azzurro ghiaccio, che fa da guida e da firma visiva del sito.
+Mochi è un axolotl (*Ambystoma mexicanum*).
 
 **Aspetto**
-- Testa da drago: muso allungato, mascella chiara con denti, narici, corna ricurve all'indietro e spine sulla nuca.
-- Occhi sporgenti con iride azzurro ghiaccio, pupilla a fessura e riflesso.
-- Sopracciglia azzurre staccate dalla testa, che fluttuano.
-- Collo, busto e coda sono un'unica superficie rossa continua: testa piccola, spalle larghe, petto piatto, vita stretta e placca ventrale chiara. Zampe inferiori piccole, come le braccia di un T-rex, con due artigli.
-- Due ali con membrana unica e continua, che si piega insieme alle ossa: braccio dalla spalla al polso e mano grande con tre dita, artigli ricurvi in avanti e un artiglio-pollice.
-- Coda: un solo osso rosso con pelle antracite sui due lati, che termina con tre raggi e tre artigli ricurvi in avanti. La pelle delle ali scende lungo i fianchi e si unisce a quella della coda in un blocco unico.
+- Corpo unico e sinuoso costruito lungo una spina dorsale: testa larga e piatta, collo, busto, coda appiattita con pinna dorsale e ventrale.
+- Pelle squamata: normal map di scaglie embricate, rugosità bagnata (clearcoat), sheen e traslucenza sui bordi sottili.
+- Tre branchie piumate per lato con filamenti, occhi lucidi senza palpebre, bocca a sorriso, quattro zampe (4 dita davanti, 5 dietro).
+- Morph sbloccabili: leucistico, selvatico, dorato albino, rame, melanico, GFP fluorescente.
 
 **Comportamento**
-- Le ali sbattono di continuo, e più velocemente quando il mouse si muove in fretta. La parte esterna segue con un leggero ritardo, come una frusta.
-- Il corpo sale e scende al ritmo del battito.
-- La coda ondeggia e resta un po' indietro quando il corpo ruota.
-- Gli occhi seguono il cursore in modo quasi immediato, come se lo stessero tracciando.
-- La testa segue con un po' di ritardo e ruota su tutti e tre gli assi.
-- Il corpo ruota meno e più lentamente, e si inclina con la velocità del mouse.
-- Le sopracciglia si alzano quando il mouse si muove velocemente.
-- Respira e sbatte le palpebre anche quando l'utente è fermo.
+- Nuota con un'ondulazione che parte dalla testa e cresce verso la coda; in curva il corpo si piega.
+- Le zampe pagaiano piano e si ripiegano in velocità; le branchie ondeggiano, si arrossano quando è felice, si afflosciano se è triste.
+- La testa segue il cibo o il puntatore. A riposo si gira verso chi guarda o si appoggia sul fondo.
 
-**Evoluzione prevista**
-Il personaggio attuale, fatto di forme semplici, è un segnaposto. Verrà sostituito con un modello 3D più complesso (`.glb`) mantenendo lo stesso codice di movimento.
+## Gioco
 
-**[DA DEFINIRE]**
-- Nome della mascotte.
-- Dove compare: solo nella hero o in tutto il sito.
-- Reazioni aggiuntive: al clic, allo scroll, agli eventi della simulazione.
-
-## Identità visiva
-
-- **Tema**: scuro.
-- **Colori**: sfondo `#07090f`, testo `#e8ecf4`, mascotte rosso cremisi `#d4322c` con membrane antracite `#2b2730` e dettagli azzurro ghiaccio `#35d3e6`, accento acqua `#4de1c1`.
-- **Font**: font di sistema (`system-ui`).
-- **Tono**: curioso, amichevole, tecnico ma non freddo.
+- **Nutri**: tocco sull'acqua → cade un verme, Mochi lo raggiunge e lo mangia. Da sazio rifiuta scuotendo la testa.
+- **Coccole**: trascinare sopra Mochi. Tocco breve = buffetto.
+- **Perle**: bolle dorate che salgono ogni tanto, da scoppiare.
+- **Sfida lampo**: 30 secondi, si toccano i vermi luminosi; combo fino a ×5; record salvato.
+- **Progressione**: esperienza e livelli, morph sbloccati per livello, 7 traguardi.
+- Sazietà e felicità calano nel tempo, anche a pagina chiusa (salvataggio in `localStorage`).
 
 ## Tecnologie
 
-- HTML, CSS e JavaScript senza processo di build.
-- **Three.js** `0.160.0` per il 3D, caricato da CDN.
-- **Tailwind CSS** `3.4.1` (Play CDN) per gli stili della pagina.
+- HTML, CSS e JavaScript senza processo di build, pubblicabile così com'è su GitHub Pages.
+- **Three.js** `0.160.0` da CDN (import map).
+- Font: Fraunces (titoli) e Figtree (interfaccia).
 
 ## Requisiti di base
 
-- Funziona su desktop e mobile, anche al tocco.
-- Rispetta l'impostazione del sistema per ridurre le animazioni.
-- Animazioni fluide anche su computer poco potenti: risoluzione del canvas limitata e geometrie leggere.
-- Testi in italiano.
+- Funziona su desktop e mobile, al tocco e con la tastiera (F, C, S, A, H, M).
+- Rispetta la riduzione delle animazioni del sistema.
+- Qualità adattiva: meno dettagli su telefono, risoluzione ridotta se i fotogrammi calano.
+- Prova delle inquadrature: `?cam=close`, `?skipintro`, `?q=low`.
 
 ## Prossimi passi
 
-1. Decidere il tipo di simulazione e il pubblico.
-2. Dare un nome alla mascotte.
-3. Integrare la mascotte nella hero di `index.html`.
-4. Scegliere tra Tailwind e CSS scritto a mano.
-5. Preparare o commissionare il modello 3D definitivo della mascotte.
+1. Ambientazione: stanzetta 3D in stile design (Mochi seduto sulla coda, sul tappeto, fuori dall'acqua).
+2. **[DA DEFINIRE]** Pubblico e uso del sito oltre al gioco.
