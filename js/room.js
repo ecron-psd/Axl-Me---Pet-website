@@ -331,14 +331,21 @@ export class Room {
         shape.holes.push(new THREE.Path(outline([[-win.z1, win.y0], [-win.z1, win.y1], [-win.z0, win.y1], [-win.z0, win.y0]])));
         this.group.add(solid(new THREE.ShapeGeometry(shape), wall, [-HALF_W, 0, 0], [0, Math.PI / 2, 0]));
         // Infissi: proiettano la croce della finestra sul pavimento.
+        this.windowFrame = this.mat.trim.clone();
         const [midZ, midY, width, height] = [(win.z0 + win.z1) / 2, (win.y0 + win.y1) / 2, win.z1 - win.z0, win.y1 - win.y0];
         for (const [dz, dy, z, y] of [
             [0.22, height, midZ, midY], [width, 0.22, midZ, F + 6.2],
             [0.3, height, win.z0 + 0.15, midY], [0.3, height, win.z1 - 0.15, midY], [width, 0.3, midZ, win.y1 - 0.15],
-        ]) this.group.add(caster(new THREE.BoxGeometry(0.25, dy, dz), this.mat.trim, [-HALF_W + 0.05, y, z]));
+        ]) this.group.add(caster(new THREE.BoxGeometry(0.25, dy, dz), this.windowFrame, [-HALF_W + 0.05, y, z]));
 
         // Battiscopa.
         this.group.add(receiver(new THREE.BoxGeometry(HALF_W * 2, 0.32, 0.08), this.mat.trim, [0, F + 0.16, WALL_Z + 0.04]));
+    }
+
+    /** Con la camera fuori dalla finestra gli infissi non si disegnano (coprirebbero Axl); la loro ombra resta. */
+    seeThrough(camera) {
+        const inside = camera.position.x > -HALF_W + 0.6;
+        this.windowFrame.colorWrite = this.windowFrame.depthWrite = inside;
     }
 
     floorAt(x, z) {

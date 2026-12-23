@@ -36,7 +36,7 @@ Cartella `referece web - Copia/Axolotl`. Sono opere di altri autori: danno la di
 | Testa | 1,00 × 0,66 × 0,74, centro a y 1,26; circa il 42% dell'altezza |
 | Larghezza alle guance | 1,11 |
 | Collo / pancia (diametro) | 0,31 / 0,53 |
-| Braccio, mano inclusa | 0,54 |
+| Braccio, mano inclusa | 0,62 |
 | Coda, lungo la curva | 2,35 |
 | Pinna | alta fino a 0,31, massima al 62% della coda |
 
@@ -52,6 +52,8 @@ Catena di sfere fuse: collo `y 1,08` (raggio 0,15) → petto `y 0,78` (0,20) →
 - **Volume unico:** polso, palmo e dita sono fusi. 4 dita alle mani, 5 ai piedi.
 - **Pugno:** la stessa mano ha una seconda forma con le dita arrotolate nel palmo. Si usa per la boxe.
 - **Palmo:** sul pancino la mano si stende lungo la pelle, dita verso il centro.
+- **Mano alzata** (`raise`): dita in su e palmo in avanti, mai piatta come un'ala.
+- **Mani a coppa** (`hold`): i palmi si guardano, per tenere un boccone o giungere le mani.
 
 ### Coda
 | Situazione | Forma |

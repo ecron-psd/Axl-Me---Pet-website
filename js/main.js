@@ -18,7 +18,7 @@ import { cylinder } from "./solids.js";
 import { clamp } from "./noise.js";
 import { applyTestParams } from "./testing.js";
 
-const { damp, degToRad } = THREE.MathUtils;
+const { damp, degToRad, lerp } = THREE.MathUtils;
 const params = new URLSearchParams(location.search);
 const coarse = matchMedia("(pointer: coarse)").matches;
 const quality = params.get("q") || (coarse || Math.min(innerWidth, innerHeight) < 600 ? "low" : "high");
@@ -44,8 +44,27 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const CAM_DIST = 10;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-/** Inquadratura: posizione e punto guardato a riposo; `follow` = quanto segue Axl; `fixed` = prove. */
-const view = { base: new THREE.Vector3(0, -0.05, CAM_DIST), look: new THREE.Vector3(0, -0.75, 0), follow: new THREE.Vector2(), lift: 0, fixed: false };
+/**
+ * Inquadratura. yaw e pitch = da dove si guarda (li cambia chi gioca, trascinando); halfTan = mezza larghezza dell'inquadratura a distanza 1.
+ * Con fixed = true (prove) contano solo base e look.
+ */
+const FRONT = { yaw: 0, pitch: 0.07 };
+const TURN = { yaw: 1.25, minPitch: 0, maxPitch: 0.6 }; // oltre, i mobili e il soffitto coprirebbero Axl
+const AXL_HALF = 2.1; // mezza larghezza di Axl, branchie e braccia comprese
+const view = {
+    base: new THREE.Vector3(0, -0.05, CAM_DIST), look: new THREE.Vector3(0, -0.75, 0), fixed: false,
+    ...FRONT, dist: CAM_DIST, halfTan: 1, follow: new THREE.Vector2(), lift: 0,
+    rotate(dYaw, dPitch) {
+        this.yaw = clamp(this.yaw + dYaw, -TURN.yaw, TURN.yaw);
+        this.pitch = clamp(this.pitch + dPitch, TURN.minPitch, TURN.maxPitch);
+    },
+    reset() {
+        Object.assign(this, FRONT);
+    },
+    get turned() {
+        return Math.abs(this.yaw - FRONT.yaw) > 0.05 || Math.abs(this.pitch - FRONT.pitch) > 0.05;
+    },
+};
 
 // --- Mondo: gli oggetti condivisi dai moduli --------------------------------------
 const env = new Room({ renderer, scene, quality });
@@ -56,7 +75,7 @@ const _screen = new THREE.Vector3();
 const _head = new THREE.Vector3();
 
 const world = {
-    scene, camera, env, sound, game, axo,
+    scene, camera, view, env, sound, game, axo,
     time: 0, // secondi simulati
     bounds: env.bounds(4), // area in cui Axl passeggia, secondo quanto si vede
     foods: new Foods({ scene, env, sound }),
@@ -159,23 +178,48 @@ function updateAxoShadow() {
 // --- Camera ------------------------------------------------------------------------------
 const _target = new THREE.Vector3();
 const _lookAt = new THREE.Vector3();
+const _aim = view.look.clone();
 
-/** Segue Axl con un leggero ritardo, sale con lui e si avvicina quando è sul divano. */
+/** Sposta il punto guardato quanto basta perché Axl non venga tagliato ai lati, da qualunque parte si guardi. */
+function keepInFrame(p, yaw, dist) {
+    const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+    const dx = p.x - _lookAt.x;
+    const dz = p.z - _lookAt.z;
+    const lateral = dx * c - dz * s;
+    const depth = dist - (dx * s + dz * c);
+    const room = Math.max(0, view.halfTan * depth - AXL_HALF);
+    const shift = lateral - clamp(lateral, -room, room);
+    _lookAt.x += shift * c;
+    _lookAt.z -= shift * s;
+}
+
+/** Segue Axl con un leggero ritardo, gli gira attorno, sale con lui e si avvicina quando è sul divano. */
 function updateCamera(dt) {
+    if (view.fixed) {
+        camera.position.copy(view.base);
+        camera.lookAt(view.look);
+        return;
+    }
     const m = motion();
-    const { base, look, follow } = view;
+    const { look, follow } = view;
     const p = axo.root.position;
-    const track = view.fixed ? 0 : 1;
+    const side = Math.abs(Math.sin(view.yaw)); // di lato, avanti e indietro diventano destra e sinistra
     view.lift = damp(view.lift, Math.max(0, p.y - env.floorAt(p.x, p.z)), 2.5, dt);
-    follow.x = damp(follow.x, clamp(p.x, -4.5, 4.5) * track, 1.2, dt);
-    follow.y = damp(follow.y, clamp(p.z, -5, 3) * track, 1.2, dt);
-    const closer = Math.max(0, -3 - follow.y) * 1.2;
-    const px = input.active ? input.ndc.x : 0;
-    const py = input.active ? input.ndc.y : 0;
-    _target.set(base.x + px * 0.35 * m + follow.x * 0.45, base.y + py * 0.2 * m + view.lift * 0.5, base.z + follow.y * 0.35 - closer);
-    for (const axis of ["x", "y", "z"]) camera.position[axis] = damp(camera.position[axis], _target[axis], 2, dt);
-    _lookAt.set(look.x + follow.x * 0.6, look.y + view.lift * 0.85, look.z + follow.y * 0.3);
-    camera.lookAt(_lookAt);
+    follow.x = damp(follow.x, p.x * 0.55, 1.8, dt);
+    follow.y = damp(follow.y, clamp(p.z, -5, 3) * lerp(0.33, 0.55, side), 1.8, dt);
+    const closer = Math.max(0, -3 - p.z) * 0.8 * (1 - side);
+    const yaw = view.yaw + (input.active ? input.ndc.x * 0.035 * m : 0);
+    const pitch = view.pitch + (input.active ? input.ndc.y * 0.02 * m : 0);
+    _lookAt.set(look.x + follow.x, look.y + view.lift * 0.7, look.z + follow.y);
+    const dist = view.dist - closer;
+    keepInFrame(p, yaw, dist);
+    _target.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist).add(_lookAt);
+    for (const axis of ["x", "y", "z"]) {
+        camera.position[axis] = damp(camera.position[axis], _target[axis], 7, dt);
+        _aim[axis] = damp(_aim[axis], _lookAt[axis], 7, dt);
+    }
+    camera.lookAt(_aim);
+    env.seeThrough(camera);
 }
 
 function resize() {
@@ -185,9 +229,10 @@ function resize() {
     camera.updateProjectionMatrix();
     // Lontano abbastanza da far stare Axl (branchie comprese) anche su telefono verticale.
     const tanHalf = Math.tan(degToRad(camera.fov / 2));
-    const dist = Math.max(CAM_DIST, 3.0 / (tanHalf * camera.aspect));
-    if (!view.fixed) view.base.set(0, -0.05 + (dist - CAM_DIST) * 0.1, dist);
-    world.bounds = env.bounds(tanHalf * dist * camera.aspect);
+    view.dist = Math.max(CAM_DIST, 2.9 / (tanHalf * camera.aspect));
+    view.halfTan = tanHalf * camera.aspect;
+    const halfWidth = view.halfTan * view.dist;
+    world.bounds = env.bounds(halfWidth);
     ball.setBounds(world.bounds);
 }
 
@@ -240,7 +285,6 @@ resize();
 env.setHour(game.hour);
 if (params.has("skipintro")) world.interactions.hideWelcome();
 applyTestParams(params, { world, view, ui, simulate });
-camera.position.copy(view.base);
-camera.lookAt(view.look);
+updateCamera(10); // subito al suo posto, senza rincorsa
 document.body.classList.add("ready");
 frame();

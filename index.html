@@ -72,7 +72,7 @@
     </script>
 </head>
 <body class="fixed inset-0 overflow-hidden bg-[#efe7dc] font-sans text-ink antialiased [color-scheme:dark] [--gutter:clamp(12px,3vw,24px)] [--bar:58px] sm:[--bar:70px] flat:[--bar:54px]">
-    <canvas id="scene" class="fixed inset-0 block h-dvh w-screen touch-none" aria-label="Il soggiorno di Axl, l'axolotl. Tocca il pavimento per dargli da mangiare, trascina su di lui per accarezzarlo, tocca lampade, giradischi, divano, pouf, palla, sacco, xilofono e specchio per giocare."></canvas>
+    <canvas id="scene" class="fixed inset-0 block h-dvh w-screen touch-none" aria-label="Il soggiorno di Axl, l'axolotl. Tocca il pavimento per dargli da mangiare, trascina su di lui per accarezzarlo, trascina altrove (o usa le frecce) per girare la visuale, tocca lampade, giradischi, divano, pouf, palla, sacco, xilofono e specchio per giocare."></canvas>
     <div class="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_50%_45%,transparent_55%,rgb(60_30_18/0.32)_100%)]" aria-hidden="true"></div>
 
     <header class="pointer-events-none fixed inset-x-(--gutter) top-[calc(var(--gutter)+env(safe-area-inset-top))] grid grid-cols-2 items-start gap-2 bar:grid-cols-[1fr_auto_1fr] bar:gap-3 flat:grid-cols-[1fr_auto_1fr]">
@@ -104,17 +104,17 @@
         </nav>
 
         <!-- Dal più al meno importante: chi è e come sta, di che cosa ha bisogno, i progressi. -->
-        <section aria-label="Axl" class="panel w-full rounded-2xl px-3 py-2.5 sm:max-w-[280px] sm:px-4.5 sm:py-4 bar:order-1 flat:order-1 flat:py-2">
+        <section aria-label="Axl" class="panel max-sm:portrait:col-span-2 max-sm:portrait:grid max-sm:portrait:grid-cols-[auto_1fr] max-sm:portrait:items-center max-sm:portrait:gap-x-3 w-full rounded-2xl px-3 py-2.5 sm:max-w-[280px] sm:px-4.5 sm:py-4 bar:order-1 flat:order-1 flat:py-2">
             <div class="flex items-center justify-between gap-2">
                 <h1 class="font-display text-[1.75rem] leading-none font-extrabold tracking-tight sm:text-[2.4rem] flat:text-2xl">Axl</h1>
                 <span id="level" class="rounded-full bg-pink px-2.5 py-0.5 text-[0.8rem] font-bold text-wine">Lv 1</span>
             </div>
-            <p class="mt-1.5 flex items-center gap-2 text-[0.92rem] font-bold sm:mt-2 sm:text-base flat:hidden">
+            <p class="max-sm:portrait:mt-0 max-sm:portrait:justify-self-end mt-1.5 flex items-center gap-2 text-[0.92rem] font-bold sm:mt-2 sm:text-base flat:hidden">
                 <i id="mood-dot" class="size-2.5 shrink-0 rounded-full bg-mint data-[tone=bad]:bg-[#ff7a5c] data-[tone=gold]:bg-gold data-[tone=night]:bg-sky"></i>
                 <span id="mood" aria-live="polite">Felice</span>
             </p>
-            <p id="mood-cure" class="mt-0.5 ml-4.5 text-xs leading-snug text-gold flat:hidden" hidden></p>
-            <div role="group" aria-label="Bisogni" class="mt-3 grid gap-2 sm:mt-4 sm:gap-3 flat:mt-1.5 flat:gap-1">
+            <p id="mood-cure" class="max-sm:portrait:col-span-2 max-sm:portrait:mt-1 max-sm:portrait:ml-0 mt-0.5 ml-4.5 text-xs leading-snug text-gold flat:hidden" hidden></p>
+            <div role="group" aria-label="Bisogni" class="max-sm:portrait:col-span-2 max-sm:portrait:mt-2 max-sm:portrait:grid-cols-2 max-sm:portrait:gap-4 mt-3 grid gap-2 sm:mt-4 sm:gap-3 flat:mt-1.5 flat:gap-1">
                 <div>
                     <p class="mb-1 flex items-baseline justify-between text-[0.82rem] font-semibold sm:text-sm">Sazietà <b id="hunger-val" class="font-bold tabular-nums">70</b></p>
                     <div class="bar-track group"><i id="hunger-bar" class="bar-fill from-orange to-peach group-data-[low=true]:animate-pulse"></i></div>
@@ -124,7 +124,7 @@
                     <div class="bar-track group"><i id="happy-bar" class="bar-fill from-rose to-pink group-data-[low=true]:animate-pulse"></i></div>
                 </div>
             </div>
-            <div class="mt-3 grid gap-1 border-t border-line pt-2 text-[0.68rem] text-soft sm:mt-4 sm:pt-3 sm:text-[0.72rem] flat:hidden">
+            <div class="max-sm:portrait:hidden mt-3 grid gap-1 border-t border-line pt-2 text-[0.68rem] text-soft sm:mt-4 sm:pt-3 sm:text-[0.72rem] flat:hidden">
                 <p class="flex items-center gap-2">
                     <span class="bar-track h-1 flex-1" aria-hidden="true"><i id="xp-bar" class="bar-fill from-orange to-gold"></i></span>
                     <span id="xp-text" class="tabular-nums">0 / 100 XP</span>
@@ -135,9 +135,12 @@
         </section>
     </header>
 
-    <div id="toasts" aria-live="polite" class="pointer-events-none fixed top-[calc(var(--gutter)+env(safe-area-inset-top)+var(--bar)+256px)] left-1/2 grid w-[min(340px,calc(100vw-2*var(--gutter)))] -translate-x-1/2 gap-2 bar:top-[calc(var(--gutter)+var(--bar)+10px)] flat:top-[calc(var(--gutter)+var(--bar)+10px)]"></div>
+    <div id="toasts" aria-live="polite" class="pointer-events-none fixed top-[calc(var(--gutter)+env(safe-area-inset-top)+var(--bar)+256px)] max-sm:portrait:top-[calc(var(--gutter)+env(safe-area-inset-top)+var(--bar)+148px)] left-1/2 grid w-[min(340px,calc(100vw-2*var(--gutter)))] -translate-x-1/2 gap-2 bar:top-[calc(var(--gutter)+var(--bar)+10px)] flat:top-[calc(var(--gutter)+var(--bar)+10px)]"></div>
     <div id="fx" aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden"></div>
 
+    <button type="button" data-action="front" id="btn-front" hidden aria-label="Raddrizza la visuale" title="Raddrizza la visuale (V)" aria-keyshortcuts="V" class="panel fixed right-(--gutter) bottom-[calc(var(--gutter)+env(safe-area-inset-bottom)+56px)] grid size-12 place-items-center rounded-2xl transition hover:bg-coffee active:scale-95 [&[hidden]]:hidden">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4.5v4h4" /><circle cx="12" cy="12" r="1.6" /></svg>
+    </button>
     <button type="button" data-action="sound" id="btn-sound" aria-label="Audio" aria-pressed="true" title="Audio (M)" aria-keyshortcuts="M" class="panel group fixed right-(--gutter) bottom-[calc(var(--gutter)+env(safe-area-inset-bottom))] grid size-12 place-items-center rounded-2xl transition hover:bg-coffee active:scale-95">
         <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10v4h3l4 3V7L8 10H5z" /><path class="group-aria-[pressed=false]:hidden" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" /><path class="hidden group-aria-[pressed=false]:inline" d="M16 10l4 4M20 10l-4 4" /></svg>
     </button>

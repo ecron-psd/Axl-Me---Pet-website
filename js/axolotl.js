@@ -12,7 +12,7 @@ import { TAU, smoothstep, clamp } from "./noise.js";
 import { smin, chain, surfaceNets } from "./organic.js";
 import { HEAD_Y, MOUTH_Y, headDistance, faceZ, faceNormal } from "./head-surface.js";
 import { handGeometry, footGeometry, gillGeometry, blushTexture, addColor, withRim, skinMaterial, finMaterial } from "./axolotl-parts.js";
-import { POSES, LYING, BELLY_HANDS, MOODS, GESTURES, BUSY_GESTURES, DANCES, danceTurn, bell, createParams, copyParams, mixParams, dampParams } from "./poses.js";
+import { POSES, LYING, BELLY_HANDS, GUARD_HANDS, MOODS, GESTURES, BUSY_GESTURES, DANCES, danceTurn, bell, createParams, copyParams, mixParams, dampParams } from "./poses.js";
 import { SpringPoint, SpringAngle } from "./springs.js";
 import { createCostume } from "./costumes.js";
 import { bodyDistance, bellySoftness, chestShare } from "./body-surface.js";
@@ -153,6 +153,7 @@ export class Axolotl {
         this.fists = 0; // 1 = mani chiuse a pugno (boxe)
         this.poseW = Object.fromEntries(Object.keys(POSES).filter((k) => k !== "stand").map((k) => [k, 0]));
         this.bellyW = 0;
+        this.guardW = 0;
         this.danceW = 0;
         this.turn = 0;
         this.walkW = 0;
@@ -452,6 +453,7 @@ export class Axolotl {
         g.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, 4));
         g.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, 4));
         g.setAttribute("aSoft", new THREE.BufferAttribute(soft, 2));
+        g.setAttribute("aHide", new THREE.BufferAttribute(new Float32Array(n), 1));
         addColor(g);
 
         this.bones = Array.from({ length: BONE.count }, () => {
@@ -574,6 +576,9 @@ export class Axolotl {
     /** Travestimento completo: tuta legata alla pelle, scarpe, guanti, accessori (vedi costumes.js). */
     setCostume(key) {
         this.costume?.dispose();
+        const { aHide } = this.skinMesh.geometry.attributes; // pelle coperta dalle maniche: la segna suit()
+        aHide.array.fill(0);
+        aHide.needsUpdate = true;
         this.costume = createCostume(key, {
             geometry: this.skinMesh.geometry, regions: this.regions, skeleton: this.skinMesh.skeleton, jiggle: this.skin.userData.skin.uJiggleBody,
         });
@@ -654,9 +659,11 @@ export class Axolotl {
         // Anche da seduto, se è sazio o ha fame, si tiene il pancino.
         const { handL, handR } = MOODS[this.moodKey] ?? {};
         if (handL && this.moodKey !== "angry") mixParams(T, { handL, handR, palm: 1 }, this.poseW.sit);
+        // Vicino al sacco sta già in guardia, anche tra un pugno e l'altro.
+        this.guardW = damp(this.guardW, this.fists, 8, dt);
+        mixParams(T, GUARD_HANDS, this.guardW);
         this.applyDance(T, dt, motion);
         const noLook = this.applyGesture(T, dt);
-        T.fist = Math.max(T.fist, this.fists);
         this.applyGaze(T, dt, noLook);
         return T;
     }
@@ -724,6 +731,7 @@ export class Axolotl {
         if (k <= 0.3) return;
         const grab = smoothstep(0.3, 0.4, k);
         const between = _v.addVectors(this.limbs[0].tip, this.limbs[2].tip).multiplyScalar(0.5);
+        between.y += 0.07;
         between.z += 0.05;
         item.position.copy(o.from).lerp(this.root.localToWorld(between), grab);
         const bites = [0.55, 0.72, 0.89].filter((t) => k >= t).length;
@@ -1020,6 +1028,17 @@ export class Axolotl {
         const dir = V().subVectors(L.tip, L.elbow).normalize();
         const up = V(0, 1, 0).lerp(_v.set(0, 0, -1), smoothstep(0.3, 0.9, dir.y));
         if (dir.y < -0.3) up.lerp(_v.set(L.s, 0.2, 0), smoothstep(-0.3, -0.85, dir.y));
+        // Alzata: dita in su, palmo in avanti. A coppa: i palmi si guardano.
+        const { raise, hold } = this.fin;
+        if (raise > 0.01) {
+            const w = raise * smoothstep(0.6, 0.8, L.tip.y);
+            dir.lerp(_v.set(L.s * 0.25, 1, 0.12), w).normalize();
+            up.lerp(_v.set(0, 0.1, -1), w);
+        }
+        if (hold > 0.01) {
+            dir.lerp(_v.set(-L.s * 0.1, 0.75, 0.6), hold).normalize();
+            up.lerp(_v.set(L.s, 0.1, -0.2), hold);
+        }
         const fingers = V();
         const away = V();
         for (let i = 0; i < 4; i++) {

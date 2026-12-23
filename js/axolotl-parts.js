@@ -208,8 +208,9 @@ export function skinMaterial() {
         sheen: 0.55, sheenRoughness: 0.55, sheenColor: new THREE.Color("#fff0f4"),
     }), 3, 0.35, function skin(sh) {
         Object.assign(sh.uniforms, uniforms);
-        sh.vertexShader = `attribute vec2 aSoft;\nuniform vec3 uJiggleBody;\nuniform vec3 uJiggleHead;\nvarying vec3 vRest;\n${MOUTH_GLSL}` + after(sh.vertexShader, "begin_vertex", /* glsl */ `
+        sh.vertexShader = `attribute vec2 aSoft;\nattribute float aHide;\nvarying float vHide;\nuniform vec3 uJiggleBody;\nuniform vec3 uJiggleHead;\nvarying vec3 vRest;\n${MOUTH_GLSL}` + after(sh.vertexShader, "begin_vertex", /* glsl */ `
             vRest = position;
+            vHide = aHide;
             transformed += uJiggleBody * aSoft.x + uJiggleHead * aSoft.y;
             if (uMouth.y > 0.01 && position.y > 0.8 && position.z > 0.05) {
                 float t = mouthT(position.x);
@@ -220,7 +221,8 @@ export function skinMaterial() {
                 float jaw = smoothstep(top, top - 0.14, position.y) * exp(-pow(position.x / 0.36, 4.0)) * smoothstep(0.05, 0.2, position.z);
                 transformed.y -= jaw * uMouth.y * 0.045;
             }`);
-        sh.fragmentShader = `uniform vec3 uLip;\nuniform vec3 uInside;\nuniform vec3 uTongue;\nvarying vec3 vRest;\n${MOUTH_GLSL}` + after(sh.fragmentShader, "color_fragment", /* glsl */ `
+        sh.fragmentShader = `varying float vHide;\nuniform vec3 uLip;\nuniform vec3 uInside;\nuniform vec3 uTongue;\nvarying vec3 vRest;\n${MOUTH_GLSL}` + after(sh.fragmentShader, "color_fragment", /* glsl */ `
+            if (vHide > 0.5) discard;
             if (vRest.y > 0.8 && vRest.z > 0.05) {
                 float t = mouthT(vRest.x), a = abs(t);
                 float top = mouthTop(t), bottom = mouthBottom(t);

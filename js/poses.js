@@ -9,7 +9,7 @@ const { lerp } = THREE.MathUtils;
 const LAMBDA = {
     hipsX: 6, hipsY: 9, hipsZ: 6, hipsPitch: 7, hipsRoll: 6, hipsYaw: 6,
     chestPitch: 7, chestRoll: 7, chestYaw: 7, chestLift: 8, headPitch: 6, headYaw: 6, headRoll: 6, headFree: 6,
-    tailCurl: 2.5, tailWag: 3, tailYaw: 3, tailRoll: 4, toes: 6, tailBend: 3, fist: 12, palm: 6, gills: 4, tremble: 6, open: 12, smile: 8,
+    tailCurl: 2.5, tailWag: 3, tailYaw: 3, tailRoll: 4, toes: 6, tailBend: 3, fist: 12, palm: 6, raise: 9, hold: 10, gills: 4, tremble: 6, open: 12, smile: 8,
     eyes: 14, happyEyes: 12, sleepEyes: 6, eyeScale: 8, blush: 4, squash: 8, follow: 8, grip: 8, hop: 14,
     handL: 11, handR: 9, footL: 12, footR: 12,
 };
@@ -24,6 +24,8 @@ const BODY = {
     tailBend: 0, // curva progressiva verso la punta
     fist: 0, // 1 = mani chiuse a pugno
     palm: 0, // 1 = palmi appoggiati di piatto sul pancino
+    raise: 0, // 1 = mani alzate: dita in su e palmi in avanti
+    hold: 0, // 1 = palmi uno di fronte all'altro (tenere un boccone, mani giunte)
     toes: 0, // 1 = punte dei piedi in su
     follow: 1, // 1 = le mani seguono il busto, 0 = restano ferme rispetto al pavimento
     grip: 0, // 1 = mani precise, senza oscillazione (mangiare, colpire)
@@ -98,7 +100,9 @@ POSES.sleep = {
 };
 export const LYING = ["lie", "back", "prone", "stretch", "sleep"];
 /** Palmi appoggiati sul pancino. */
-export const BELLY_HANDS = { handL: [0.19, 0.6, 0.3], handR: [-0.19, 0.57, 0.3], palm: 1 };
+export const BELLY_HANDS = { handL: [0.22, 0.56, 0.25], handR: [-0.22, 0.54, 0.25], palm: 1 };
+/** Guardia da boxe: pugni davanti al petto, gomiti piegati. */
+export const GUARD_HANDS = { handL: [0.17, 0.85, 0.3], handR: [-0.17, 0.87, 0.32], palm: 0, fist: 1 };
 
 // --- Umori: faccia, branchie e mani (chiavi in game.js) -------------------------------
 export const MOODS = {
@@ -113,12 +117,12 @@ export const MOODS = {
     dancing: { smile: 1, open: 0.35, gills: 0.6, happyEyes: 0 },
     embarrassed: { smile: 0.3, blush: 1, gills: -0.4 },
     disgusted: { smile: -0.9, gills: -0.3, eyes: 0.75 },
-    hungry: { smile: -0.1, open: 0.18, gills: -0.2, handL: [0.18, 0.54, 0.3], handR: [-0.18, 0.51, 0.3], palm: 1 },
-    sad: { smile: -0.85, gills: -0.85, eyes: 0.8, handL: [0.17, 0.47, 0.32], handR: [-0.17, 0.45, 0.32], palm: 1 },
+    hungry: { smile: -0.1, open: 0.18, gills: -0.2, handL: [0.21, 0.52, 0.26], handR: [-0.21, 0.5, 0.26], palm: 1 },
+    sad: { smile: -0.85, gills: -0.85, eyes: 0.8, handL: [0.23, 0.48, 0.23], handR: [-0.23, 0.46, 0.23], palm: 1 },
     bored: { smile: -0.15, eyes: 0.55, gills: -0.35 },
     sleepy: { smile: 0.2, eyes: 0.45, gills: -0.4 },
     angry: { smile: -1, gills: -0.7, blush: 0.9, eyes: 0.85, handL: [0.31, 0.6, -0.02], handR: [-0.31, 0.6, -0.02], squash: 0.97 },
-    bloated: { smile: -0.55, eyes: 0.8, gills: -0.45, handL: [0.19, 0.5, 0.31], handR: [-0.19, 0.48, 0.31], palm: 1 },
+    bloated: { smile: -0.55, eyes: 0.8, gills: -0.45, handL: [0.24, 0.5, 0.22], handR: [-0.24, 0.48, 0.22], palm: 1 },
     asleep: {},
 };
 
@@ -130,26 +134,26 @@ const side = (m) => (m > 0 ? "handL" : "handR");
 export const GESTURES = {
     // Saluto: una mano in alto che oscilla 3 volte, il corpo si inclina verso la mano.
     wave: { dur: 1.6, fn: (k, t, m) => ({
-        [side(m)]: [m * (0.58 + Math.sin(k * TAU * 3) * 0.07), 1.14, 0.2],
+        [side(m)]: [m * (0.52 + Math.sin(k * TAU * 3) * 0.07), 1.16, 0.27], raise: 1,
         chestRoll: -m * 0.14, hipsRoll: -m * 0.04, headRoll: -m * 0.08, smile: 1, open: 0.3, gills: 0.7,
     }) },
     // Mani sulle guance: spalle su, testa giù, guance rosa, occhi chiusi ad arco.
     cheeks: { dur: 2.0, fn: () => ({
-        handL: [0.4, 1.05, 0.29], handR: [-0.4, 1.05, 0.29], chestLift: 0.03, headPitch: 0.1,
+        handL: [0.38, 1.0, 0.3], handR: [-0.38, 1.0, 0.3], raise: 1, chestLift: 0.03, headPitch: 0.1,
         blush: 1, happyEyes: 1, eyes: 0, smile: 0.9, gills: 0.35,
     }) },
     // Gioia: piccolo salto, braccia aperte, una gamba sollevata.
     joy: { dur: 1.4, fn: (k, t, m) => {
         const jump = Math.sin(Math.PI * clamp((k - 0.18) / 0.5, 0, 1));
         return {
-            handL: [0.6, 1.0, 0.1], handR: [-0.6, 1.0, 0.1], hop: 0.17 * jump,
+            handL: [0.55, 1.14, 0.18], handR: [-0.55, 1.14, 0.18], raise: 1, hop: 0.17 * jump,
             [m > 0 ? "footL" : "footR"]: [m * 0.2, 0.035 + 0.12 * smoothstep(0.1, 0.4, k), 0.1],
             open: 0.7, smile: 1, gills: 1, hipsPitch: -0.05,
         };
     } },
     // Timidezza: busto ruotato, sguardo di lato, mani giunte davanti.
     shy: { dur: 2.2, noLook: true, fn: (k, t, m) => ({
-        handL: [0.07, 0.74, 0.34], handR: [-0.07, 0.74, 0.34], chestYaw: m * 0.26, headYaw: m * 0.36,
+        handL: [0.065, 0.74, 0.3], handR: [-0.065, 0.74, 0.3], hold: 1, chestYaw: m * 0.26, headYaw: m * 0.36,
         headPitch: 0.12, open: 0, smile: 0.25, gills: -0.7, blush: 0.85,
     }) },
     // Curiosità: si sporge avanti, testa inclinata, occhi più grandi, branchie che tremano.
@@ -168,7 +172,7 @@ export const GESTURES = {
     yawn: { dur: 1.9, fn: (k) => {
         const o = Math.sin(Math.PI * clamp((k - 0.1) / 0.75, 0, 1));
         return {
-            handL: [0.66, 1.08, 0.02], handR: [-0.66, 1.06, 0.02], open: o, eyes: 0.12, headPitch: -0.2,
+            handL: [0.57, 1.18, 0.1], handR: [-0.57, 1.14, 0.1], raise: 0.8, open: o, eyes: 0.12, headPitch: -0.2,
             chestPitch: -0.08, smile: 0, gills: 0.4, chestLift: 0.03,
         };
     } },
@@ -191,7 +195,7 @@ export const GESTURES = {
         const fwd = smoothstep(0.35, 0.5, k) * (1 - smoothstep(0.65, 1, k));
         return {
             [m > 0 ? "footL" : "footR"]: [m * 0.15, 0.04 + 0.1 * (back + fwd), 0.06 - 0.12 * back + 0.34 * fwd],
-            handL: [0.5, 0.8, -0.02], handR: [-0.5, 0.8, -0.02], hipsPitch: -0.08 * fwd, smile: 1, open: 0.45 * fwd,
+            handL: [0.4, 0.74, 0.12], handR: [-0.4, 0.74, 0.12], raise: 0.5, hipsPitch: -0.08 * fwd, smile: 1, open: 0.45 * fwd,
             gills: 0.6, hipsRoll: m * 0.06,
         };
     } },
@@ -203,9 +207,9 @@ export const GESTURES = {
         const it = o.itemRoot || { x: 0, y: 0.06, z: 0.5 };
         const p = {
             hipsY: -0.12 * reach, hipsPitch: 0.42 * reach, chestPitch: 0.42 * reach, headPitch: 0.26 * reach + 0.04,
-            open: 0.35 * reach + 0.5 * chew, smile: 0.7, gills: 0.2 + 0.4 * lift, follow: lift, grip: 1,
-            handL: [lerp(it.x + 0.08, 0.085, lift), lerp(it.y + 0.03, 1.0, lift), lerp(it.z, 0.45, lift)],
-            handR: [lerp(it.x - 0.08, -0.085, lift), lerp(it.y + 0.03, 0.99, lift), lerp(it.z, 0.45, lift)],
+            open: 0.35 * reach + 0.5 * chew, smile: 0.7, gills: 0.2 + 0.4 * lift, follow: lift, grip: 1, hold: lift, palm: 0,
+            handL: [lerp(it.x + 0.08, 0.1, lift), lerp(it.y + 0.03, 0.96, lift), lerp(it.z, 0.4, lift)],
+            handR: [lerp(it.x - 0.08, -0.1, lift), lerp(it.y + 0.03, 0.95, lift), lerp(it.z, 0.4, lift)],
             eyes: 1 - 0.6 * chew,
         };
         return p;
@@ -215,7 +219,7 @@ export const GESTURES = {
         const ext = smoothstep(0.15, 0.42, k) * (1 - smoothstep(0.5, 0.95, k));
         const guard = m > 0 ? "handR" : "handL";
         return {
-            [side(m)]: [m * lerp(0.2, 0.06, ext), 0.84, lerp(0.3, 0.5, ext)], [guard]: [-m * 0.18, 0.86, 0.3], fist: 1,
+            [side(m)]: [m * lerp(0.18, 0.05, ext), 0.85, lerp(0.3, 0.66, ext)], [guard]: [-m * 0.17, 0.87, 0.3], fist: 1, palm: 0,
             chestYaw: -m * 0.34 * ext, hipsYaw: -m * 0.12 * ext, chestPitch: 0.1 * ext, smile: 0.5, open: 0.35 * ext, gills: 0.5, grip: 1,
         };
     } },
@@ -246,7 +250,7 @@ export const DANCES = {
     // Ondeggia da un piede all'altro, una mano alla volta sale.
     sway: (b) => ({
         ...HAPPY, ...step(b, 0.07), gills: 0.55 + 0.35 * Math.sin(b * TAU),
-        handL: [0.56, 0.78 + 0.28 * Math.max(0, swing(b)), 0.14], handR: [-0.56, 0.78 + 0.28 * Math.max(0, -swing(b)), 0.14],
+        handL: [0.42, 0.7 + 0.42 * Math.max(0, swing(b)), 0.24], handR: [-0.42, 0.7 + 0.42 * Math.max(0, -swing(b)), 0.24], raise: 0.7,
         hipsRoll: 0.13 * swing(b), chestRoll: -0.08 * swing(b), headRoll: 0.1 * swing(b), headPitch: -0.03 + 0.06 * Math.sin(b * TAU),
         hipsY: -0.035 * pulse(b + 0.2),
     }),
@@ -254,26 +258,26 @@ export const DANCES = {
     twist: (b) => ({
         ...HAPPY, gills: 0.6, hipsYaw: 0.34 * swing(b), chestYaw: -0.55 * swing(b), headYaw: 0.18 * swing(b),
         hipsY: -0.07 - 0.03 * pulse(b), chestPitch: 0.08,
-        handL: [0.44, 0.74, 0.22 + 0.1 * swing(b)], handR: [-0.44, 0.74, 0.22 - 0.1 * swing(b)],
+        handL: [0.3, 0.76, 0.26 + 0.1 * swing(b)], handR: [-0.3, 0.76, 0.26 - 0.1 * swing(b)], fist: 1, palm: 0,
     }),
     // Onda: braccia larghe che ondeggiano in opposizione, come un'onda che attraversa il corpo.
     wave: (b) => ({
         ...HAPPY, gills: 0.7, hipsRoll: 0.1 * swing(b), chestRoll: -0.14 * swing(b - 0.25), headRoll: -0.12 * swing(b - 0.5),
-        handL: [0.6, 0.88 + 0.16 * swing(b - 0.6), 0.1], handR: [-0.6, 0.88 - 0.16 * swing(b), 0.1], hipsY: -0.02 * pulse(b),
+        handL: [0.48, 0.92 + 0.2 * swing(b - 0.6), 0.22], handR: [-0.48, 0.92 - 0.2 * swing(b), 0.22], raise: 0.6, hipsY: -0.02 * pulse(b),
     }),
     // Saltelli con i pugnetti che pompano.
     bounce: (b) => ({
         ...HAPPY, gills: 0.4 + 0.5 * pulse(b), open: 0.45, hop: 0.09 * pulse(b), squash: 0.95 + 0.08 * pulse(b), headPitch: 0.1 - 0.12 * pulse(b),
-        handL: [0.4, 0.66 + 0.16 * pulse(b), 0.3], handR: [-0.4, 0.82 - 0.16 * pulse(b), 0.3],
+        handL: [0.27, 0.72 + 0.16 * pulse(b), 0.32], handR: [-0.27, 0.88 - 0.16 * pulse(b), 0.32], fist: 1, palm: 0,
     }),
     // Giravolta: un giro intero ogni quattro battiti, braccia aperte.
     spin: (b) => ({
-        ...HAPPY, ...step(b, 0.05), gills: 0.9, handL: [0.6, 0.94, 0.06], handR: [-0.6, 0.94, 0.06], hipsRoll: 0.05 * swing(b), hipsY: -0.02 * pulse(b),
+        ...HAPPY, ...step(b, 0.05), gills: 0.9, handL: [0.52, 1.02, 0.16], handR: [-0.52, 1.02, 0.16], raise: 0.8, hipsRoll: 0.05 * swing(b), hipsY: -0.02 * pulse(b),
     }),
     // Valzer lento per i brani tranquilli: occhi chiusi, braccia tonde.
     waltz: (b) => ({
         ...step(b, 0.03), smile: 0.9, eyes: 0, happyEyes: 1, tailWag: 0.5, gills: 0.2 + 0.2 * swing(b),
-        handL: [0.42, 0.72 + 0.08 * swing(b), 0.32], handR: [-0.42, 0.72 - 0.08 * swing(b), 0.32],
+        handL: [0.34, 0.82 + 0.08 * swing(b), 0.3], handR: [-0.34, 0.82 - 0.08 * swing(b), 0.3], raise: 0.55, palm: 0,
         hipsRoll: 0.09 * swing(b), chestRoll: 0.05 * swing(b), headRoll: 0.14 * swing(b - 0.2), hipsYaw: 0.12 * swing(b / 2),
     }),
 };

@@ -113,7 +113,8 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 
 - In alto a destra, sopra sazietà e felicità, c'è la data d'inizio della partita ("Insieme dal …").
 - Il menu è una barra in alto, al centro; profilo e bisogni stanno ai lati. Axl resta sempre libero.
-- La camera segue un po' Axl: si sposta di lato e avanti/indietro con lui, con un leggero ritardo.
+- La camera segue un po' Axl, con un leggero ritardo, e **si gira trascinando** lo sfondo (o con le frecce): circa 70° per lato e verso l'alto. Il pulsante che compare in basso a destra (tasto V) la raddrizza.
+- Axl resta sempre intero nell'inquadratura, da ogni angolo e formato (`keepInFrame` in `main.js`). Su telefono verticale la sua scheda diventa una fascia bassa.
 - Il titolo della scheda del browser è **Axl & Me**.
 - Funziona su desktop e mobile, al tocco e con la tastiera (F cibo, 1–6 scegli cibo, L luci, D disco, S ascolta, A aspetto, T trofei, M audio). I pulsanti **Luci** e **Disco** sono rosa finché sono accesi; quello dell'audio sta in basso a destra. Livello, umore, sazietà e felicità sono tutti nella scheda di Axl, in alto a sinistra.
 - Rispetta la riduzione delle animazioni del sistema.
@@ -177,6 +178,11 @@ Le ore **avanzano da sole** con un orologio di gioco (non più l'ora reale): un 
 4. **Contatti**: Axl non attraversa sé stesso né i mobili.
 5. **Costumi completi**, **pianoforte** realistico, **microfono**.
 6. Tolti i pupazzetti e gli shader dell'acquario; codice diviso in moduli piccoli.
+
+**23 dicembre 2026**
+1. **Braccia corrette** in gesti, umori e balli: un po' più lunghe, mani alzate con le dita in su, palmi sul pancino, cibo tra i palmi, guardia e pugni che arrivano al sacco.
+2. **Visuale girevole** e inquadratura adattata al telefono.
+3. **Maniche dei costumi**: la pelle sotto non si disegna, quindi non sbuca più.
 
 ## Prossimi passi
 

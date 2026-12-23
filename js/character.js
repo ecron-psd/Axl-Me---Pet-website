@@ -11,7 +11,7 @@ export const AXOLOTL = {
     eye: { radius: 0.112, position: [0.31, 1.3] },
     mouth: { width: 0.6, y: 1.125 },
     gills: { x: 0.46, tiltBack: 15, lengths: [0.56, 0.6, 0.48], angles: [48, 12, -22], filaments: 44 },
-    arm: { shoulder: [0.135, 0.85, 0.0], length: 0.42, hand: 0.12, radius: [0.092, 0.038] },
+    arm: { shoulder: [0.135, 0.85, 0.0], length: 0.5, hand: 0.12, radius: [0.092, 0.038] },
     leg: { hip: [0.15, 0.29, 0.02], length: 0.25, radius: [0.112, 0.062] },
     tail: { start: [0, 0.36, -0.06], length: 2.35, radius: [0.22, 0.012], bones: 6 /* nodi */, restPitch: [-0.52, -0.24, 0.0, 0.1, 0.22, 0.32],
         // In piedi sale a S: scende dal sedere, si alza dietro la schiena e la punta si ripiega indietro.

@@ -97,6 +97,9 @@ export function suit({ neck = 0.93, arm = 1.8, tail = 0.8, lift = 0.018, ...look
         const r = regions[i];
         cover[i] = Math.min(neck - src.position.getY(i), (0.45 - r.head) * 0.2, mix((arm - r.armU) * 0.22, r.arm), mix((tail - r.tailU) * 0.39, r.tail));
     }
+    // Sotto le maniche la pelle non si disegna: a gomito piegato potrebbe sbucare dalla stoffa.
+    for (let i = 0; i < n; i++) if (cover[i] > 0.03 && regions[i].arm > 0.5) src.aHide.array[i] = 1;
+    src.aHide.needsUpdate = true;
     // Si tengono solo i triangoli coperti almeno in parte.
     const remap = new Map();
     const index = [];

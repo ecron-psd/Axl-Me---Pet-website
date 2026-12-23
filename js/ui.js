@@ -3,7 +3,8 @@ import { FOODS } from "./game.js";
 import { FOOD_ICONS } from "./icons.js";
 
 const FOOD_KEY = "axo-food";
-const KEYS = { f: "feed", a: "album", t: "goals", m: "sound", l: "lights", d: "music", s: "listen" };
+const KEYS = { f: "feed", a: "album", t: "goals", m: "sound", l: "lights", d: "music", s: "listen", v: "front" };
+const ARROWS = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] };
 
 const TRAY_BUTTON = "relative grid min-h-[92px] content-start justify-items-center gap-[3px] rounded-[14px] border border-transparent bg-white/6 px-1 pt-2.5 pb-2 text-xs font-semibold transition hover:bg-white/12 aria-checked:border-pink aria-checked:bg-pink/16 sm:min-h-[76px] flat:min-h-[52px]";
 const METER = "block h-1 overflow-hidden rounded-full bg-white/12";
@@ -76,6 +77,7 @@ export class UI {
         this.world = world;
         this.food = loadFood();
         this.foodButton = document.getElementById("btn-food");
+        this.frontButton = document.getElementById("btn-front");
         this.muteButton = document.getElementById("btn-sound");
         this.dialogs = ["album", "goals"].map((id) => document.getElementById(id));
         this.buildFoodTray();
@@ -94,6 +96,7 @@ export class UI {
             feed: () => interactions.feedInFront(this.food),
             album: () => this.openDialog("album"),
             goals: () => this.openDialog("goals"),
+            front: () => this.world.view.reset(),
             dismiss: () => interactions.hideWelcome(),
             lights: () => interactions.toggleLights(),
             music: () => interactions.toggleMusic(),
@@ -124,6 +127,7 @@ export class UI {
         const food = Object.keys(FOODS)[Number(key) - 1];
         if (food) this.selectFood(food);
         else if (KEYS[key]) this.run(KEYS[key]);
+        else if (ARROWS[e.key] && !e.defaultPrevented) this.world.view.rotate(...ARROWS[e.key]);
     }
 
     // --- Vassoi -----------------------------------------------------------------------
@@ -224,6 +228,7 @@ export class UI {
 
     /** Luci e Disco sono rosa finché sono accesi, chiunque li abbia accesi (anche la sera, da sole). */
     renderSwitches() {
+        this.frontButton.hidden = !this.world.view.turned;
         const { env, sound } = this.world;
         for (const [id, on] of [["btn-lights", env.lightsAreOn], ["btn-music", sound.musicOn]]) {
             const button = document.getElementById(id);

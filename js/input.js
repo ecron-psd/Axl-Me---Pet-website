@@ -5,7 +5,8 @@ import { cursorCss, setCursor } from "./cursors.js";
 
 const STROKE = 90; // pixel di trascinamento che valgono una carezza
 const TAP = { move: 10, time: 450 };
-const LOOK_PLANE_Z = 1.6; // piano su cui Axl vede il puntatore
+const LOOK_AHEAD = 1.4; // quanto davanti ad Axl, verso di noi, sta il puntatore che lui guarda
+const TURN_RATE = 0.0065; // radianti di visuale per pixel trascinato
 
 const CURSOR_ICONS = {
     lamp: "lamp", record: "music", pouf: "jump", ball: "ball", clock: "clock", bag: "glove", xylo: "music", sofa: "sofa", mirror: "mirror",
@@ -49,7 +50,7 @@ export class Input {
 
     track(e) {
         const ray = this.aim(e);
-        this.pointer.copy(ray.origin).addScaledVector(ray.direction, (LOOK_PLANE_Z - ray.origin.z) / ray.direction.z);
+        this.pointer.copy(ray.origin).addScaledVector(ray.direction, Math.max(1, ray.origin.distanceTo(this.world.axo.headWorld()) - LOOK_AHEAD));
         this.lastMove = this.world.time;
     }
 
@@ -84,7 +85,11 @@ export class Input {
         this.active = true;
         this.updateCursor();
         const p = this.press;
-        if (p?.id !== e.pointerId || p.kind !== "axo") return;
+        if (p?.id !== e.pointerId) return;
+        if (p.kind !== "axo") {
+            this.turnView(p, e);
+            return;
+        }
         p.stroke += Math.hypot(e.clientX - p.lastX, e.clientY - p.lastY);
         p.lastX = e.clientX;
         p.lastY = e.clientY;
@@ -92,6 +97,13 @@ export class Input {
         p.stroke = 0;
         const under = this.pick();
         this.world.interactions.pet(under?.kind === "axo" ? under.zone : p.zone, { x: e.clientX, y: e.clientY - 10 });
+    }
+
+    /** Trascinando fuori da Axl si gira la visuale; finché il dito si sposta poco è ancora un tocco. */
+    turnView(p, e) {
+        if (!p.turning && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= TAP.move + 4) return;
+        if (p.turning) this.world.view.rotate((p.lastX - e.clientX) * TURN_RATE, (e.clientY - p.lastY) * TURN_RATE * 0.7);
+        Object.assign(p, { turning: true, lastX: e.clientX, lastY: e.clientY });
     }
 
     onDown(e) {
@@ -106,7 +118,7 @@ export class Input {
         this.press = {
             ...this.pick(), id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, time: performance.now(), stroke: 0,
         };
-        if (this.press.kind === "axo") this.canvas.setPointerCapture(e.pointerId);
+        this.canvas.setPointerCapture(e.pointerId);
         this.updateCursor();
     }
 
@@ -119,7 +131,7 @@ export class Input {
         const screen = { x: e.clientX, y: e.clientY };
         if (p.kind === "axo") {
             if (moved < TAP.move && performance.now() - p.time < TAP.time) this.world.interactions.boop(p.zone, screen);
-        } else if (moved <= TAP.move + 4) {
+        } else if (!p.turning && moved <= TAP.move + 4) {
             this.tap(p, screen);
         }
         this.updateCursor();
@@ -148,6 +160,7 @@ export class Input {
     cursorFor() {
         const { asleep } = this.world.game;
         if (this.press?.kind === "axo") return ["stroke", asleep ? "zzz" : "heart"];
+        if (this.press?.turning) return ["stroke"];
         this.aim(this.mouse);
         if (this.bubbleAt(this.mouse, 38)) return ["point", "bubble"];
         const p = this.pick();
